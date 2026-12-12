@@ -1,24 +1,38 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tank Warfare</title>
+    <title>Tank Warfare 3D</title>
     <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
     <div id="game-container">
-        <canvas id="gameCanvas"></canvas>
-
         <div id="hud">
-            <div class="hud-panel">
+            <div class="vehicle-info">
                 <h2>TANK WARFARE</h2>
+                <p>Vehicle: MBT</p>
                 <p>Health: <span id="health">100</span>%</p>
                 <p>Ammo: <span id="ammo">50</span></p>
             </div>
-        </div>
 
-        <div id="crosshair"></div>
+            <div id="minimap-container">
+                <canvas id="minimap"></canvas>
+            </div>
+
+            <div id="stabilizer">
+                STAB: <span id="stab-status">ON</span>
+            </div>
+
+            <div id="vehicle-status">
+                <p>Speed: <span id="speed">0</span> km/h</p>
+                <p>Engine: <span id="engine-status">OPERATIONAL</span></p>
+                <p>Tracks: <span id="track-status">OPERATIONAL</span></p>
+                <p>Turret: <span id="turret-status">OPERATIONAL</span></p>
+            </div>
+        </div>
     </div>
 
     <script type="module" src="src/main.js"></script>
