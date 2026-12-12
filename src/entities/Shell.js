@@ -1,11 +1,11 @@
 
 export class Shell {
-    constructor(x, y, angle) {
+    constructor(x, y, angle, owner = "player") {
         this.x = x;
         this.y = y;
         this.angle = angle;
+        this.owner = owner;
 
-        // Arcade projectile properties (game units)
         this.speed = 12;
         this.radius = 4;
         this.lifetime = 120;
@@ -24,19 +24,23 @@ export class Shell {
     }
 
     render(ctx, camera) {
-        const screenX = this.x - camera.x;
-        const screenY = this.y - camera.y;
-
         ctx.save();
 
-        ctx.fillStyle = "#ffcc66";
-        ctx.shadowColor = "#ff9900";
+        ctx.fillStyle = this.owner === "player"
+            ? "#ffcc66"
+            : "#ff7777";
+
+        ctx.shadowColor = this.owner === "player"
+            ? "#ff9900"
+            : "#ff3333";
+
         ctx.shadowBlur = 10;
 
         ctx.beginPath();
+
         ctx.arc(
-            screenX,
-            screenY,
+            this.x - camera.x,
+            this.y - camera.y,
             this.radius,
             0,
             Math.PI * 2
