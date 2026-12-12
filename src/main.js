@@ -13,10 +13,13 @@ const scene = world.scene;
 player.setPosition(0, 0);
 
 let keys = {};
+
 let turretYaw = 0;
 let targetTurretYaw = 0;
+
 let gunElevation = 0;
 let targetGunElevation = 0;
+
 let speed = 0;
 let reloadTimer = 0;
 
@@ -27,6 +30,11 @@ const SHELL_LIFETIME = 4;
 const TURRET_SPEED = THREE.MathUtils.degToRad(7);
 const GUN_SPEED = THREE.MathUtils.degToRad(3.1);
 
+const CAMERA_DISTANCE = 16;
+const CAMERA_BASE_PITCH = 0.30;
+const CAMERA_YAW_RANGE = 0.85;
+const CAMERA_PITCH_RANGE = 0.20;
+
 const clock = new THREE.Clock();
 const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2(0, 0);
@@ -34,8 +42,11 @@ const mouse = new THREE.Vector2(0, 0);
 const shells = [];
 const effects = [];
 
-const shellMaterial = new THREE.MeshBasicMaterial({ color: 0xffd28a });
 const shellGeometry = new THREE.SphereGeometry(0.09, 12, 12);
+
+const shellMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffd28a
+});
 
 const trailMaterial = new THREE.MeshBasicMaterial({
     color: 0xff9b43,
@@ -54,54 +65,98 @@ const ui = document.createElement("div");
 
 ui.innerHTML = `
 <style>
-#tank-reticle {
+#mouse-reticle {
     position: fixed;
     left: 50%;
     top: 50%;
-    width: 34px;
-    height: 34px;
+    width: 30px;
+    height: 30px;
     transform: translate(-50%, -50%);
     pointer-events: none;
-    z-index: 100;
+    z-index: 101;
 }
-#tank-reticle:before, #tank-reticle:after {
+
+#mouse-reticle:before,
+#mouse-reticle:after {
     content: "";
     position: absolute;
     background: white;
-    box-shadow: 0 0 3px black;
+    box-shadow: 0 0 4px black;
 }
-#tank-reticle:before {
+
+#mouse-reticle:before {
     width: 2px;
-    height: 34px;
-    left: 16px;
+    height: 30px;
+    left: 14px;
 }
-#tank-reticle:after {
-    width: 34px;
+
+#mouse-reticle:after {
+    width: 30px;
     height: 2px;
-    top: 16px;
+    top: 14px;
 }
-#reload-ring {
+
+#gun-reticle {
     position: fixed;
     left: 50%;
     top: 50%;
-    width: 56px;
-    height: 56px;
-    border: 3px solid rgba(255,255,255,.7);
+    width: 38px;
+    height: 38px;
+    border: 2px solid #8cff91;
     border-radius: 50%;
-    transform: translate(-50%,-50%);
+    transform: translate(-50%, -50%);
     pointer-events: none;
-    z-index: 99;
+    z-index: 100;
+    box-shadow: 0 0 5px rgba(0,0,0,.8);
 }
-#reload-label {
+
+#gun-reticle:before,
+#gun-reticle:after {
+    content: "";
+    position: absolute;
+    background: #8cff91;
+}
+
+#gun-reticle:before {
+    width: 2px;
+    height: 8px;
+    left: 16px;
+    top: -10px;
+}
+
+#gun-reticle:after {
+    width: 8px;
+    height: 2px;
+    top: 16px;
+    left: -10px;
+}
+
+#reload-container {
     position: fixed;
+    bottom: 75px;
     left: 50%;
-    top: calc(50% + 43px);
     transform: translateX(-50%);
-    color: white;
-    font: bold 14px Arial;
-    text-shadow: 1px 1px 3px black;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
     pointer-events: none;
+    z-index: 100;
 }
+
+#reload-ring {
+    width: 30px;
+    height: 30px;
+    border: 3px solid rgba(255,255,255,.75);
+    border-radius: 50%;
+}
+
+#reload-label {
+    color: white;
+    font: bold 12px Arial;
+    text-shadow: 1px 1px 3px black;
+}
+
 #shoot-help {
     position: fixed;
     bottom: 25px;
@@ -114,19 +169,26 @@ ui.innerHTML = `
 }
 </style>
 
-<div id="tank-reticle"></div>
-<div id="reload-ring"></div>
-<div id="reload-label">READY</div>
-<div id="shoot-help">MOVE MOUSE TO AIM · LEFT CLICK TO FIRE</div>
+<div id="mouse-reticle"></div>
+<div id="gun-reticle"></div>
+
+<div id="reload-container">
+    <div id="reload-ring"></div>
+    <div id="reload-label">READY</div>
+</div>
+
+<div id="shoot-help">
+    MOVE MOUSE TO AIM · LEFT CLICK TO FIRE · WASD TO DRIVE
+</div>
 `;
 
 document.body.appendChild(ui);
 
-const reticle = document.getElementById("tank-reticle");
+const mouseReticle = document.getElementById("mouse-reticle");
+const gunReticle = document.getElementById("gun-reticle");
 const reloadRing = document.getElementById("reload-ring");
 const reloadLabel = document.getElementById("reload-label");
 
-// Hide the normal cursor over the game.
 container.style.cursor = "none";
 
 // Keyboard
@@ -142,22 +204,16 @@ window.addEventListener("blur", () => {
     keys = {};
 });
 
-// Mouse follows the actual cursor.
-// No pointer lock required.
+// Mouse
 document.addEventListener("mousemove", e => {
     mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
     mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
 
-    reticle.style.left = e.clientX + "px";
-    reticle.style.top = e.clientY + "px";
-
-    reloadRing.style.left = e.clientX + "px";
-    reloadRing.style.top = e.clientY + "px";
-    reloadLabel.style.left = e.clientX + "px";
-    reloadLabel.style.top = (e.clientY + 43) + "px";
+    mouseReticle.style.left = e.clientX + "px";
+    mouseReticle.style.top = e.clientY + "px";
 });
 
-// Find where the mouse ray intersects the terrain.
+// Find the terrain point underneath the mouse.
 function getMouseWorldPosition() {
     raycaster.setFromCamera(mouse, camera);
 
@@ -204,7 +260,6 @@ function getMouseWorldPosition() {
         }
     }
 
-    // Fallback if the ray doesn't hit the terrain.
     const plane = new THREE.Plane(
         new THREE.Vector3(0, 1, 0),
         0
@@ -220,7 +275,7 @@ function getMouseWorldPosition() {
         .addScaledVector(ray.direction, 200);
 }
 
-// Aim the turret and gun toward the mouse.
+// Aim turret and cannon toward mouse target.
 function updateMouseAim() {
     const target = getMouseWorldPosition();
 
@@ -239,12 +294,11 @@ function updateMouseAim() {
     const localDirection = worldDirection.clone()
         .applyQuaternion(inverseHull);
 
-    let desiredYaw = Math.atan2(
+    const desiredYaw = Math.atan2(
         localDirection.x,
         localDirection.z
     );
 
-    // Keep rotation continuous.
     const difference = Math.atan2(
         Math.sin(desiredYaw - turretYaw),
         Math.cos(desiredYaw - turretYaw)
@@ -252,7 +306,6 @@ function updateMouseAim() {
 
     targetTurretYaw = turretYaw + difference;
 
-    // Calculate elevation relative to the turret.
     const turretDirection = localDirection.clone()
         .applyAxisAngle(
             new THREE.Vector3(0, 1, 0),
@@ -276,7 +329,7 @@ function updateMouseAim() {
     );
 }
 
-// Smoothly rotate turret and gun.
+// Smooth angle movement.
 function moveTowardAngle(current, target, maxStep) {
     const difference = Math.atan2(
         Math.sin(target - current),
@@ -305,6 +358,82 @@ function updateTurret(deltaTime) {
 
     player.turret.rotation.y = turretYaw;
     player.setGunElevation(gunElevation);
+}
+
+// Camera follows mouse movement.
+function updateCamera(deltaTime) {
+    const tankPosition = new THREE.Vector3();
+    player.hull.getWorldPosition(tankPosition);
+
+    const hullYaw = player.hull.rotation.y;
+
+    // Horizontal mouse movement rotates the camera around the tank.
+    const cameraYaw = hullYaw + mouse.x * CAMERA_YAW_RANGE;
+
+    // Vertical mouse movement changes camera elevation.
+    const cameraPitch = THREE.MathUtils.clamp(
+        CAMERA_BASE_PITCH - mouse.y * CAMERA_PITCH_RANGE,
+        0.08,
+        0.65
+    );
+
+    const horizontalDistance =
+        CAMERA_DISTANCE * Math.cos(cameraPitch);
+
+    const verticalDistance =
+        CAMERA_DISTANCE * Math.sin(cameraPitch);
+
+    const desiredPosition = new THREE.Vector3(
+        tankPosition.x - Math.sin(cameraYaw) * horizontalDistance,
+        tankPosition.y + verticalDistance + 2,
+        tankPosition.z - Math.cos(cameraYaw) * horizontalDistance
+    );
+
+    const smoothing = 1 - Math.pow(0.001, deltaTime);
+
+    camera.position.lerp(desiredPosition, smoothing);
+
+    const forward = new THREE.Vector3(
+        Math.sin(hullYaw),
+        0,
+        Math.cos(hullYaw)
+    );
+
+    const focusPoint = tankPosition.clone()
+        .addScaledVector(forward, 12);
+
+    focusPoint.y += 1.5;
+
+    camera.up.set(0, 1, 0);
+    camera.lookAt(focusPoint);
+    camera.updateMatrixWorld();
+}
+
+// Project actual cannon direction onto the screen.
+function updateGunReticle() {
+    const muzzle = player.getMuzzlePosition();
+    const direction = player.getShotDirection();
+
+    const aimPoint = muzzle.clone()
+        .addScaledVector(direction, 200);
+
+    aimPoint.project(camera);
+
+    if (
+        aimPoint.z < -1 ||
+        aimPoint.z > 1
+    ) {
+        gunReticle.style.display = "none";
+        return;
+    }
+
+    gunReticle.style.display = "block";
+
+    const screenX = (aimPoint.x + 1) * 0.5 * window.innerWidth;
+    const screenY = (1 - aimPoint.y) * 0.5 * window.innerHeight;
+
+    gunReticle.style.left = screenX + "px";
+    gunReticle.style.top = screenY + "px";
 }
 
 // Shooting
@@ -341,7 +470,7 @@ function fireShell() {
     reloadTimer = RELOAD_TIME;
 }
 
-// Impact effect
+// Impact
 function createImpact(position) {
     const explosion = new THREE.Mesh(
         new THREE.SphereGeometry(0.3, 16, 16),
@@ -436,38 +565,12 @@ function updateEffects(deltaTime) {
     }
 }
 
-// Third-person camera
-function updateCamera() {
-    const tankPosition = new THREE.Vector3();
-    player.hull.getWorldPosition(tankPosition);
-
-    const forward = new THREE.Vector3();
-    player.hull.getWorldDirection(forward);
-
-    const desiredPosition = tankPosition.clone()
-        .addScaledVector(forward, -16)
-        .add(new THREE.Vector3(0, 8, 0));
-
-    camera.position.lerp(desiredPosition, 0.15);
-
-    camera.up.set(0, 1, 0);
-
-    camera.lookAt(
-        tankPosition.clone().add(
-            new THREE.Vector3(0, 1.5, 0)
-        )
-    );
-
-    camera.updateMatrixWorld();
-}
-
 // Movement
 function updateMovement(deltaTime) {
     const forwardInput =
         (keys["KeyW"] ? 1 : 0) -
         (keys["KeyS"] ? 1 : 0);
 
-    // Reversed steering direction to correct the observed controls.
     const turnInput =
         (keys["KeyD"] ? 1 : 0) -
         (keys["KeyA"] ? 1 : 0);
@@ -495,7 +598,6 @@ function updateMovement(deltaTime) {
         Math.abs(speed) / 3
     );
 
-    // Negative sign reverses the previous steering.
     player.hull.rotation.y -=
         turnInput * turnRate * deltaTime;
 
@@ -520,7 +622,7 @@ function updateMovement(deltaTime) {
     player.hull.position.y = ground;
 }
 
-// Reload HUD
+// Reload indicator
 function updateHUD() {
     const fraction = Math.max(
         0,
@@ -530,15 +632,12 @@ function updateHUD() {
     reloadRing.style.borderColor =
         reloadTimer > 0 ? "#ffb34c" : "#ffffff";
 
-    reloadRing.style.opacity =
-        reloadTimer > 0 ? "1" : "0.35";
+    reloadRing.style.background =
+        `conic-gradient(rgba(255,180,70,.65) ${fraction * 360}deg, transparent 0deg)`;
 
     reloadLabel.textContent = reloadTimer > 0
         ? `RELOADING ${reloadTimer.toFixed(1)}s`
         : "READY";
-
-    reloadRing.style.background =
-        `conic-gradient(rgba(255,180,70,.55) ${fraction * 360}deg, transparent 0deg)`;
 }
 
 // Main loop
@@ -550,12 +649,14 @@ function animate() {
     reloadTimer = Math.max(0, reloadTimer - deltaTime);
 
     updateMovement(deltaTime);
-    updateCamera();
+    updateCamera(deltaTime);
+
     updateMouseAim();
     updateTurret(deltaTime);
 
     player.update(deltaTime);
 
+    updateGunReticle();
     updateShells(deltaTime);
     updateEffects(deltaTime);
     updateHUD();
@@ -563,7 +664,6 @@ function animate() {
     world.render();
 }
 
-updateCamera();
 animate();
 
 // Resize
