@@ -60,7 +60,6 @@ export class Tank3D {
         this.buildTurret();
         this.buildMuzzleFlash();
 
-        // Initial position: terrain height at the spawn point.
         this.hull.position.set(0, 2.15, 0);
     }
 
@@ -87,37 +86,34 @@ export class Tank3D {
             new THREE.CylinderGeometry(radius, radius, length, 32),
             material, x, y, z
         );
+
         mesh.rotation.z = Math.PI / 2;
         return mesh;
     }
 
     buildHull() {
-        // Main lower hull.
         this.box(
             this.hull, 3.25, 0.9, 5.6,
             this.green, 0, 1.05, -0.05
         );
 
-        // Upper hull.
         this.box(
             this.hull, 2.95, 0.65, 4.15,
             this.lightGreen, 0, 1.68, -0.25
         );
 
-        // Front sloped armor.
         const glacis = this.box(
             this.hull, 2.95, 0.82, 1.5,
             this.green, 0, 1.62, 2.0
         );
+
         glacis.rotation.x = -0.38;
 
-        // Rear engine deck.
         this.box(
             this.hull, 2.85, 0.2, 1.35,
             this.darkGreen, 0, 1.98, -2.0
         );
 
-        // Engine ventilation grilles.
         for (let i = 0; i < 7; i++) {
             this.box(
                 this.hull, 0.12, 0.035, 0.85,
@@ -126,7 +122,6 @@ export class Tank3D {
             );
         }
 
-        // Side fenders and armor.
         for (const side of [-1, 1]) {
             this.box(
                 this.hull, 0.35, 0.15, 5.1,
@@ -138,13 +133,13 @@ export class Tank3D {
                 this.green, side * 1.67, 1.35, -0.2
             );
 
-            // Front headlights.
             const headlight = this.addMesh(
                 this.hull,
                 new THREE.SphereGeometry(0.13, 16, 12),
                 this.metal,
                 side * 1.25, 1.55, 2.65
             );
+
             headlight.scale.set(1, 0.8, 0.5);
 
             this.box(
@@ -153,7 +148,6 @@ export class Tank3D {
                 side * 1.25, 1.4, 2.65
             );
 
-            // Tow hooks.
             this.box(
                 this.hull, 0.28, 0.15, 0.22,
                 this.darkMetal,
@@ -161,7 +155,6 @@ export class Tank3D {
             );
         }
 
-        // Driver hatch.
         this.cylinder(
             this.hull, 0.35, 0.12,
             this.darkGreen, -0.85, 2.08, 1.0
@@ -172,7 +165,6 @@ export class Tank3D {
             this.metal, -0.85, 2.18, 1.0
         );
 
-        // Small front armor details.
         this.box(
             this.hull, 2.3, 0.12, 0.15,
             this.darkMetal, 0, 1.05, 2.83
@@ -189,7 +181,6 @@ export class Tank3D {
             const wheels = [];
             const links = [];
 
-            // Five road wheels on each side.
             for (let i = 0; i < 5; i++) {
                 const wheel = new THREE.Group();
 
@@ -199,10 +190,7 @@ export class Tank3D {
                     -2 + i
                 );
 
-                this.cylinder(
-                    wheel, 0.43, 0.34,
-                    this.rubber
-                );
+                this.cylinder(wheel, 0.43, 0.34, this.rubber);
 
                 this.cylinder(
                     wheel, 0.32, 0.37,
@@ -219,11 +207,10 @@ export class Tank3D {
                     this.lightGreen, side * 0.05
                 );
 
-                // Wheel bolts.
                 for (let b = 0; b < 8; b++) {
                     const a = b * Math.PI / 4;
 
-                    const bolt = this.addMesh(
+                    this.addMesh(
                         wheel,
                         new THREE.SphereGeometry(0.035, 8, 8),
                         this.metal,
@@ -237,7 +224,6 @@ export class Tank3D {
                 wheels.push(wheel);
             }
 
-            // Front and rear sprockets.
             const sprockets = [];
 
             for (const z of [-halfLength, halfLength]) {
@@ -272,13 +258,14 @@ export class Tank3D {
                 sprockets.push(sprocket);
             }
 
-            // Individual track links.
             for (let i = 0; i < 100; i++) {
                 const link = new THREE.Group();
 
                 this.box(
                     link, 0.76, 0.13, 0.19,
-                    i % 2 === 0 ? this.trackMaterial : this.darkMetal
+                    i % 2 === 0
+                        ? this.trackMaterial
+                        : this.darkMetal
                 );
 
                 this.box(
@@ -331,18 +318,21 @@ export class Tank3D {
                 dz = -1;
             } else if (d < straight + curve) {
                 const a = (d - straight) / radius;
+
                 y = centerY + radius * Math.cos(a);
                 z = -halfLength - radius * Math.sin(a);
                 dy = -Math.sin(a);
                 dz = -Math.cos(a);
             } else if (d < straight * 2 + curve) {
                 const v = d - straight - curve;
+
                 z = -halfLength + v;
                 y = centerY - radius;
                 dy = 0;
                 dz = 1;
             } else {
                 const a = (d - straight * 2 - curve) / radius;
+
                 y = centerY - radius * Math.cos(a);
                 z = halfLength + radius * Math.sin(a);
                 dy = Math.sin(a);
@@ -358,15 +348,14 @@ export class Tank3D {
         this.turret.position.set(0, 2.05, -0.05);
         this.hull.add(this.turret);
 
-        // Turret ring.
         const ring = new THREE.Mesh(
             new THREE.CylinderGeometry(1.18, 1.18, 0.22, 48),
             this.darkGreen
         );
+
         ring.position.y = 0;
         this.turret.add(ring);
 
-        // Rounded turret.
         const body = this.addMesh(
             this.turret,
             new THREE.SphereGeometry(1.35, 48, 32),
@@ -376,44 +365,48 @@ export class Tank3D {
 
         body.scale.set(1.05, 0.72, 1.2);
 
-        // Roof details.
         this.box(
             this.turret, 1.35, 0.12, 1.45,
             this.lightGreen, 0, 1.15, -0.05
         );
 
-        // Gun mantlet.
         const mantlet = this.addMesh(
             this.turret,
             new THREE.SphereGeometry(0.48, 32, 24),
             this.darkGreen,
             0, 0.43, 1.1
         );
+
         mantlet.scale.set(1.35, 0.85, 0.75);
 
-        // Gun pivot.
         this.gun.position.set(0, 0.43, 1.25);
         this.turret.add(this.gun);
 
-        // Main barrel.
+        // CORRECTED CANNON BARREL
+        // Cylinders are normally aligned along Y.
+        // Rotate them so their length follows the gun's +Z axis.
+
         const barrel = this.cylinder(
             this.gun, 0.13, 3.8,
             this.metal, 0, 0, 1.9
         );
 
-        // Barrel reinforcing ring.
-        this.cylinder(
+        barrel.rotation.set(Math.PI / 2, 0, 0);
+
+        const reinforcingRing = this.cylinder(
             this.gun, 0.18, 0.16,
             this.darkMetal, 0, 0, 0.55
         );
 
-        // Muzzle brake.
-        this.cylinder(
+        reinforcingRing.rotation.set(Math.PI / 2, 0, 0);
+
+        const muzzleBrake = this.cylinder(
             this.gun, 0.19, 0.42,
             this.darkMetal, 0, 0, 3.95
         );
 
-        // Commander cupola.
+        muzzleBrake.rotation.set(Math.PI / 2, 0, 0);
+
         this.cylinder(
             this.turret, 0.34, 0.15,
             this.darkGreen, 0.78, 1.0, -0.38
@@ -424,13 +417,11 @@ export class Tank3D {
             this.lightGreen, 0.78, 1.12, -0.38
         );
 
-        // Loader hatch.
         this.cylinder(
             this.turret, 0.3, 0.12,
             this.darkGreen, -0.77, 1.05, -0.4
         );
 
-        // Periscope.
         this.box(
             this.turret, 0.2, 0.12, 0.22,
             this.darkMetal, -0.77, 1.15, -0.4
@@ -501,7 +492,9 @@ export class Tank3D {
 
     update(deltaTime) {
         for (const system of this.trackSystems) {
-            system.phase += this.speed * deltaTime;
+            // Corrected track direction.
+            system.phase -= this.speed * deltaTime;
+
             this.positionTrackLinks(system);
 
             for (const wheel of system.wheels) {
