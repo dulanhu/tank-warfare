@@ -346,7 +346,7 @@ function updateCamera(deltaTime) {
 
     const desiredYaw = mouseX * CAMERA_YAW_RANGE;
     const desiredPitch = THREE.MathUtils.clamp(
-        CAMERA_BASE_PITCH - mouseY * CAMERA_PITCH_RANGE,
+        0.30 - mouseY * CAMERA_PITCH_RANGE,
         0.08,
         0.85
     );
