@@ -192,7 +192,7 @@ export class Tank3D {
                 sprockets.push(sprocket);
             }
 
-            for (let i = 0; i < 100; i++) {
+            for (let i = 0; i < 72; i++) {
                 const link = new THREE.Group();
 
                 this.box(
