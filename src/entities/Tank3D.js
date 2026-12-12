@@ -49,6 +49,16 @@ export class Tank3D {
             roughness: 0.9
         });
 
+        this.canvas = new THREE.MeshStandardMaterial({
+            color: 0x75634a,
+            roughness: 1
+        });
+
+        this.canvasDark = new THREE.MeshStandardMaterial({
+            color: 0x514533,
+            roughness: 1
+        });
+
         this.hull = new THREE.Group();
         this.scene.add(this.hull);
 
@@ -91,7 +101,32 @@ export class Tank3D {
         return mesh;
     }
 
+    // Cylinder with its long axis pointing along the tank's Z axis.
+    cylinderZ(parent, radius, length, material, x, y, z) {
+        const mesh = this.addMesh(
+            parent,
+            new THREE.CylinderGeometry(radius, radius, length, 32),
+            material, x, y, z
+        );
+
+        mesh.rotation.x = Math.PI / 2;
+        return mesh;
+    }
+
+    addCable(parent, points, radius = 0.035, material = this.darkMetal) {
+        const curve = new THREE.CatmullRomCurve3(
+            points.map(p => new THREE.Vector3(p[0], p[1], p[2]))
+        );
+
+        return this.addMesh(
+            parent,
+            new THREE.TubeGeometry(curve, 40, radius, 8, false),
+            material
+        );
+    }
+
     buildHull() {
+        // Main hull armor.
         this.box(this.hull, 3.25, 0.9, 5.6, this.green, 0, 1.05, -0.05);
         this.box(this.hull, 2.95, 0.65, 4.15, this.lightGreen, 0, 1.68, -0.25);
 
@@ -103,6 +138,9 @@ export class Tank3D {
 
         this.box(this.hull, 2.85, 0.2, 1.35, this.darkGreen, 0, 1.98, -2.0);
 
+        // Front armor details.
+        this.box(this.hull, 2.8, 0.12, 0.18, this.darkMetal, 0, 1.28, 2.82);
+
         for (let i = 0; i < 7; i++) {
             this.box(
                 this.hull, 0.12, 0.035, 0.85,
@@ -110,9 +148,17 @@ export class Tank3D {
             );
         }
 
+        // Side fenders and headlights.
         for (const side of [-1, 1]) {
-            this.box(this.hull, 0.35, 0.15, 5.1, this.darkGreen, side * 1.75, 1.05, 0);
-            this.box(this.hull, 0.12, 0.45, 3.7, this.green, side * 1.67, 1.35, -0.2);
+            this.box(
+                this.hull, 0.35, 0.15, 5.1,
+                this.darkGreen, side * 1.75, 1.05, 0
+            );
+
+            this.box(
+                this.hull, 0.12, 0.45, 3.7,
+                this.green, side * 1.67, 1.35, -0.2
+            );
 
             const headlight = this.addMesh(
                 this.hull,
@@ -123,16 +169,174 @@ export class Tank3D {
 
             headlight.scale.set(1, 0.8, 0.5);
 
-            this.box(this.hull, 0.25, 0.12, 0.15, this.darkMetal, side * 1.25, 1.4, 2.65);
-            this.box(this.hull, 0.28, 0.15, 0.22, this.darkMetal, side * 1.15, 0.8, 2.8);
+            this.box(
+                this.hull, 0.25, 0.12, 0.15,
+                this.darkMetal, side * 1.25, 1.4, 2.65
+            );
+
+            this.box(
+                this.hull, 0.28, 0.15, 0.22,
+                this.darkMetal, side * 1.15, 0.8, 2.8
+            );
+
+            // Fender support brackets.
+            for (let i = 0; i < 4; i++) {
+                this.box(
+                    this.hull, 0.09, 0.25, 0.12,
+                    this.darkMetal,
+                    side * 1.72, 1.0, -1.8 + i * 1.05
+                );
+            }
+
+            // Small fender storage boxes.
+            this.box(
+                this.hull, 0.48, 0.27, 0.58,
+                this.green, side * 1.75, 1.35, -1.85
+            );
+
+            this.box(
+                this.hull, 0.5, 0.07, 0.6,
+                this.lightGreen, side * 1.75, 1.51, -1.85
+            );
+
+            // Small side fittings.
+            for (let i = 0; i < 3; i++) {
+                this.cylinder(
+                    this.hull, 0.045, 0.13,
+                    this.darkMetal,
+                    side * 1.91, 1.22, -0.9 + i * 0.65
+                );
+            }
         }
 
-        this.cylinder(this.hull, 0.35, 0.12, this.darkGreen, -0.85, 2.08, 1.0);
-        this.cylinder(this.hull, 0.13, 0.14, this.metal, -0.85, 2.18, 1.0);
-        this.box(this.hull, 2.3, 0.12, 0.15, this.darkMetal, 0, 1.05, 2.83);
+        // Rear engine deck.
+        this.box(this.hull, 2.65, 0.16, 1.25, this.darkGreen, 0, 2.02, -2.0);
+
+        // Engine ventilation grilles.
+        for (const side of [-1, 1]) {
+            const grilleX = side * 0.72;
+
+            this.box(
+                this.hull, 0.92, 0.035, 1.05,
+                this.darkMetal, grilleX, 2.12, -1.98
+            );
+
+            for (let i = 0; i < 10; i++) {
+                this.box(
+                    this.hull, 0.045, 0.045, 0.92,
+                    this.metal,
+                    grilleX - 0.4 + i * 0.09,
+                    2.15,
+                    -1.98
+                );
+            }
+
+            // Engine deck hinges.
+            for (let i = 0; i < 3; i++) {
+                this.box(
+                    this.hull, 0.12, 0.06, 0.18,
+                    this.darkMetal,
+                    side * 1.25, 2.12, -2.35 + i * 0.35
+                );
+            }
+        }
+
+        // Rear access panels.
+        this.box(this.hull, 2.6, 0.12, 0.3, this.green, 0, 1.75, -2.75);
+
+        for (const side of [-1, 1]) {
+            this.box(
+                this.hull, 0.75, 0.08, 0.42,
+                this.darkGreen, side * 0.85, 1.82, -2.7
+            );
+        }
+
+        // Rear fuel drums.
+        for (const side of [-1, 1]) {
+            const drum = new THREE.Group();
+            drum.position.set(side * 0.78, 0.78, -2.94);
+            this.hull.add(drum);
+
+            this.cylinder(drum, 0.31, 1.12, this.darkGreen);
+
+            for (const x of [-0.38, 0.38]) {
+                const band = this.cylinder(
+                    drum, 0.325, 0.08, this.darkMetal, x
+                );
+            }
+
+            this.cylinder(drum, 0.22, 1.14, this.green, 0, 0.015, 0);
+
+            // Drum end caps.
+            for (const x of [-0.58, 0.58]) {
+                this.cylinder(drum, 0.25, 0.035, this.darkGreen, x);
+                this.cylinder(drum, 0.08, 0.045, this.metal, x * 1.04);
+            }
+        }
+
+        // Rear tow hooks and brackets.
+        for (const side of [-1, 1]) {
+            this.box(
+                this.hull, 0.35, 0.2, 0.22,
+                this.darkMetal, side * 1.1, 0.92, -2.91
+            );
+
+            this.cylinder(
+                this.hull, 0.12, 0.22,
+                this.metal, side * 1.1, 0.78, -3.02
+            );
+        }
+
+        // Front towing fittings.
+        for (const side of [-1, 1]) {
+            this.box(
+                this.hull, 0.3, 0.2, 0.2,
+                this.darkMetal, side * 1.25, 0.85, 2.85
+            );
+
+            this.cylinder(
+                this.hull, 0.12, 0.22,
+                this.metal, side * 1.25, 0.72, 2.95
+            );
+        }
+
+        // Tow cables running along the hull sides.
+        for (const side of [-1, 1]) {
+            this.addCable(this.hull, [
+                [side * 1.72, 1.52, 2.25],
+                [side * 1.88, 1.48, 1.6],
+                [side * 1.88, 1.48, 0.2],
+                [side * 1.88, 1.48, -1.2],
+                [side * 1.72, 1.5, -2.4]
+            ], 0.035, this.darkMetal);
+        }
+
+        // Front fender tools.
+        this.box(this.hull, 0.12, 0.12, 0.95, this.darkMetal, -1.42, 1.23, 1.65);
+        this.box(this.hull, 0.12, 0.12, 0.72, this.metal, 1.42, 1.23, 1.55);
+
+        // Exhaust pipes.
+        for (const side of [-1, 1]) {
+            this.cylinderZ(
+                this.hull, 0.12, 0.55,
+                this.darkMetal, side * 1.15, 1.58, -2.55
+            );
+
+            this.cylinderZ(
+                this.hull, 0.08, 0.58,
+                this.metal, side * 1.15, 1.58, -2.58
+            );
+        }
+
+        // Front tow cable attachment bar.
+        this.cylinder(
+            this.hull, 0.09, 2.3,
+            this.darkMetal, 0, 1.05, 2.83
+        );
     }
 
     buildTracks() {
+        // Track system deliberately preserved.
         const centerY = 0.72;
         const radius = 0.53;
         const halfLength = 2.55;
@@ -239,8 +443,6 @@ export class Tank3D {
 
         for (let i = 0; i < links.length; i++) {
             const rawDistance = i / links.length * total + phase;
-
-            // Always keep each link inside the track loop.
             const d = ((rawDistance % total) + total) % total;
 
             let y, z, dy, dz;
@@ -285,6 +487,7 @@ export class Tank3D {
         this.turret.position.set(0, 2.05, -0.05);
         this.hull.add(this.turret);
 
+        // Turret ring.
         const ring = new THREE.Mesh(
             new THREE.CylinderGeometry(1.18, 1.18, 0.22, 48),
             this.darkGreen
@@ -293,6 +496,7 @@ export class Tank3D {
         ring.position.y = 0;
         this.turret.add(ring);
 
+        // Rounded turret armor.
         const body = this.addMesh(
             this.turret,
             new THREE.SphereGeometry(1.35, 48, 32),
@@ -301,8 +505,12 @@ export class Tank3D {
 
         body.scale.set(1.05, 0.72, 1.2);
 
-        this.box(this.turret, 1.35, 0.12, 1.45, this.lightGreen, 0, 1.15, -0.05);
+        this.box(
+            this.turret, 1.35, 0.12, 1.45,
+            this.lightGreen, 0, 1.15, -0.05
+        );
 
+        // Mantlet.
         const mantlet = this.addMesh(
             this.turret,
             new THREE.SphereGeometry(0.48, 32, 24),
@@ -319,7 +527,7 @@ export class Tank3D {
 
         const barrel = new THREE.Mesh(
             new THREE.CylinderGeometry(0.13, 0.13, 3.8, 32),
-            this.metal
+            this.green
         );
 
         barrel.rotation.x = Math.PI / 2;
@@ -328,15 +536,19 @@ export class Tank3D {
         barrel.receiveShadow = true;
         this.barrelAssembly.add(barrel);
 
-        const reinforcingRing = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.18, 0.18, 0.16, 32),
-            this.darkMetal
-        );
+        // Barrel reinforcing collars.
+        for (const z of [0.55, 1.0, 3.55]) {
+            const collar = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.155, 0.155, 0.12, 32),
+                this.darkMetal
+            );
 
-        reinforcingRing.rotation.x = Math.PI / 2;
-        reinforcingRing.position.z = 0.55;
-        this.barrelAssembly.add(reinforcingRing);
+            collar.rotation.x = Math.PI / 2;
+            collar.position.z = z;
+            this.barrelAssembly.add(collar);
+        }
 
+        // Muzzle brake.
         const muzzleBrake = new THREE.Mesh(
             new THREE.CylinderGeometry(0.19, 0.19, 0.42, 32),
             this.darkMetal
@@ -346,10 +558,153 @@ export class Tank3D {
         muzzleBrake.position.z = 3.95;
         this.barrelAssembly.add(muzzleBrake);
 
-        this.cylinder(this.turret, 0.34, 0.15, this.darkGreen, 0.78, 1.0, -0.38);
-        this.cylinder(this.turret, 0.24, 0.12, this.lightGreen, 0.78, 1.12, -0.38);
-        this.cylinder(this.turret, 0.3, 0.12, this.darkGreen, -0.77, 1.05, -0.4);
-        this.box(this.turret, 0.2, 0.12, 0.22, this.darkMetal, -0.77, 1.15, -0.4);
+        // Turret hatches.
+        for (const side of [-1, 1]) {
+            const hatch = this.addMesh(
+                this.turret,
+                new THREE.CylinderGeometry(0.36, 0.36, 0.1, 32),
+                this.darkGreen,
+                side * 0.66, 0.92, -0.38
+            );
+
+            const hatchTop = this.addMesh(
+                this.turret,
+                new THREE.CylinderGeometry(0.29, 0.29, 0.07, 32),
+                this.lightGreen,
+                side * 0.66, 1.0, -0.38
+            );
+
+            this.box(
+                this.turret, 0.08, 0.09, 0.22,
+                this.darkMetal, side * 0.66, 1.08, -0.38
+            );
+
+            // Hatch hinges.
+            for (let i = 0; i < 2; i++) {
+                this.box(
+                    this.turret, 0.1, 0.06, 0.08,
+                    this.metal,
+                    side * 0.66 + (i === 0 ? -0.2 : 0.2),
+                    1.04, -0.38
+                );
+            }
+        }
+
+        // Commander's cupola.
+        this.addMesh(
+            this.turret,
+            new THREE.CylinderGeometry(0.38, 0.42, 0.2, 32),
+            this.darkGreen,
+            -0.72, 0.9, -0.25
+        );
+
+        this.addMesh(
+            this.turret,
+            new THREE.CylinderGeometry(0.3, 0.3, 0.12, 32),
+            this.lightGreen,
+            -0.72, 1.05, -0.25
+        );
+
+        // Cupola vision blocks.
+        for (let i = 0; i < 6; i++) {
+            const angle = i * Math.PI / 3;
+
+            const vision = this.box(
+                this.turret, 0.13, 0.09, 0.08,
+                this.darkMetal,
+                -0.72 + Math.cos(angle) * 0.32,
+                1.05,
+                -0.25 + Math.sin(angle) * 0.32
+            );
+
+            vision.rotation.y = -angle;
+        }
+
+        // Searchlight beside the gun.
+        const searchlight = this.addMesh(
+            this.turret,
+            new THREE.CylinderGeometry(0.17, 0.17, 0.2, 24),
+            this.darkMetal,
+            0.62, 0.55, 1.0
+        );
+
+        searchlight.rotation.x = Math.PI / 2;
+
+        this.addMesh(
+            this.turret,
+            new THREE.CircleGeometry(0.13, 24),
+            new THREE.MeshStandardMaterial({
+                color: 0xc9c6a2,
+                emissive: 0x28251a,
+                roughness: 0.3
+            }),
+            0.62, 0.55, 1.11
+        );
+
+        // Rear canvas storage roll.
+        for (let i = 0; i < 6; i++) {
+            const bag = this.addMesh(
+                this.turret,
+                new THREE.SphereGeometry(0.3, 16, 12),
+                i % 2 === 0 ? this.canvas : this.canvasDark,
+                -0.95 + i * 0.38,
+                0.68,
+                -1.05
+            );
+
+            bag.scale.set(0.72, 1.0, 1.15);
+        }
+
+        // Canvas straps.
+        for (let i = 0; i < 5; i++) {
+            this.box(
+                this.turret, 0.055, 0.5, 0.06,
+                this.darkMetal,
+                -0.85 + i * 0.42,
+                0.69,
+                -1.34
+            );
+        }
+
+        // Antenna and base.
+        this.cylinder(
+            this.turret, 0.09, 0.13,
+            this.darkMetal, 0.95, 0.72, -0.65
+        );
+
+        const antenna = this.addMesh(
+            this.turret,
+            new THREE.CylinderGeometry(0.012, 0.02, 2.3, 8),
+            this.darkMetal,
+            0.95, 1.9, -0.65
+        );
+
+        antenna.rotation.z = -0.08;
+
+        // Small turret lifting hooks.
+        for (const side of [-1, 1]) {
+            for (const z of [-0.75, 0.55]) {
+                this.addMesh(
+                    this.turret,
+                    new THREE.TorusGeometry(0.1, 0.025, 8, 16),
+                    this.darkMetal,
+                    side * 1.05, 0.55, z
+                );
+            }
+        }
+
+        // Turret side equipment boxes.
+        for (const side of [-1, 1]) {
+            this.box(
+                this.turret, 0.25, 0.25, 0.42,
+                this.darkGreen, side * 1.15, 0.15, -0.25
+            );
+
+            this.box(
+                this.turret, 0.28, 0.06, 0.45,
+                this.lightGreen, side * 1.15, 0.3, -0.25
+            );
+        }
     }
 
     buildMuzzleFlash() {
@@ -420,7 +775,6 @@ export class Tank3D {
             const curve = Math.PI * system.radius;
             const total = straight * 2 + curve * 2;
 
-            // Preserve the original direction while keeping phase bounded.
             system.phase = (
                 (system.phase - this.speed * deltaTime) % total + total
             ) % total;
