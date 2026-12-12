@@ -13,15 +13,19 @@ const scene = world.scene;
 player.setPosition(0, 0);
 
 let keys = {};
-
 let turretYaw = 0;
 let targetTurretYaw = 0;
-
 let gunElevation = 0;
 let targetGunElevation = 0;
-
 let speed = 0;
 let reloadTimer = 0;
+
+// Mouse position controls camera orbit.
+let mouseX = 0;
+let mouseY = 0;
+
+let cameraYawOffset = 0;
+let cameraPitch = 0.30;
 
 const RELOAD_TIME = 5;
 const SHELL_SPEED = 110;
@@ -31,9 +35,8 @@ const TURRET_SPEED = THREE.MathUtils.degToRad(7);
 const GUN_SPEED = THREE.MathUtils.degToRad(3.1);
 
 const CAMERA_DISTANCE = 16;
-const CAMERA_BASE_PITCH = 0.30;
-const CAMERA_YAW_RANGE = 0.85;
-const CAMERA_PITCH_RANGE = 0.20;
+const CAMERA_YAW_RANGE = 2.2;
+const CAMERA_PITCH_RANGE = 0.65;
 
 const clock = new THREE.Clock();
 const raycaster = new THREE.Raycaster();
@@ -43,17 +46,12 @@ const shells = [];
 const effects = [];
 
 const shellGeometry = new THREE.SphereGeometry(0.09, 12, 12);
-
-const shellMaterial = new THREE.MeshBasicMaterial({
-    color: 0xffd28a
-});
-
+const shellMaterial = new THREE.MeshBasicMaterial({ color: 0xffd28a });
 const trailMaterial = new THREE.MeshBasicMaterial({
     color: 0xff9b43,
     transparent: true,
     opacity: 0.65
 });
-
 const effectMaterial = new THREE.MeshBasicMaterial({
     color: 0xff7b22,
     transparent: true,
@@ -75,7 +73,6 @@ ui.innerHTML = `
     pointer-events: none;
     z-index: 101;
 }
-
 #mouse-reticle:before,
 #mouse-reticle:after {
     content: "";
@@ -83,19 +80,16 @@ ui.innerHTML = `
     background: white;
     box-shadow: 0 0 4px black;
 }
-
 #mouse-reticle:before {
     width: 2px;
     height: 30px;
     left: 14px;
 }
-
 #mouse-reticle:after {
     width: 30px;
     height: 2px;
     top: 14px;
 }
-
 #gun-reticle {
     position: fixed;
     left: 50%;
@@ -109,28 +103,24 @@ ui.innerHTML = `
     z-index: 100;
     box-shadow: 0 0 5px rgba(0,0,0,.8);
 }
-
 #gun-reticle:before,
 #gun-reticle:after {
     content: "";
     position: absolute;
     background: #8cff91;
 }
-
 #gun-reticle:before {
     width: 2px;
     height: 8px;
     left: 16px;
     top: -10px;
 }
-
 #gun-reticle:after {
     width: 8px;
     height: 2px;
     top: 16px;
     left: -10px;
 }
-
 #reload-container {
     position: fixed;
     bottom: 75px;
@@ -143,20 +133,17 @@ ui.innerHTML = `
     pointer-events: none;
     z-index: 100;
 }
-
 #reload-ring {
     width: 30px;
     height: 30px;
     border: 3px solid rgba(255,255,255,.75);
     border-radius: 50%;
 }
-
 #reload-label {
     color: white;
     font: bold 12px Arial;
     text-shadow: 1px 1px 3px black;
 }
-
 #shoot-help {
     position: fixed;
     bottom: 25px;
@@ -168,15 +155,12 @@ ui.innerHTML = `
     pointer-events: none;
 }
 </style>
-
 <div id="mouse-reticle"></div>
 <div id="gun-reticle"></div>
-
 <div id="reload-container">
     <div id="reload-ring"></div>
     <div id="reload-label">READY</div>
 </div>
-
 <div id="shoot-help">
     MOVE MOUSE TO AIM · LEFT CLICK TO FIRE · WASD TO DRIVE
 </div>
@@ -206,14 +190,17 @@ window.addEventListener("blur", () => {
 
 // Mouse
 document.addEventListener("mousemove", e => {
-    mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
-    mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    mouseX = (e.clientX / window.innerWidth) * 2 - 1;
+    mouseY = -(e.clientY / window.innerHeight) * 2 + 1;
+
+    mouse.x = mouseX;
+    mouse.y = mouseY;
 
     mouseReticle.style.left = e.clientX + "px";
     mouseReticle.style.top = e.clientY + "px";
 });
 
-// Find the terrain point underneath the mouse.
+// Terrain aiming
 function getMouseWorldPosition() {
     raycaster.setFromCamera(mouse, camera);
 
@@ -236,7 +223,6 @@ function getMouseWorldPosition() {
 
                 for (let i = 0; i < 14; i++) {
                     const mid = (low + high) / 2;
-
                     const p = ray.origin.clone()
                         .addScaledVector(ray.direction, mid);
 
@@ -251,7 +237,6 @@ function getMouseWorldPosition() {
                     .addScaledVector(ray.direction, (low + high) / 2);
 
                 hit.y = world.getHeightAt(hit.x, hit.z);
-
                 return hit;
             }
 
@@ -267,15 +252,12 @@ function getMouseWorldPosition() {
 
     const hit = new THREE.Vector3();
 
-    if (ray.intersectPlane(plane, hit)) {
-        return hit;
-    }
+    if (ray.intersectPlane(plane, hit)) return hit;
 
-    return ray.origin.clone()
-        .addScaledVector(ray.direction, 200);
+    return ray.origin.clone().addScaledVector(ray.direction, 200);
 }
 
-// Aim turret and cannon toward mouse target.
+// Aim turret and cannon
 function updateMouseAim() {
     const target = getMouseWorldPosition();
 
@@ -289,10 +271,8 @@ function updateMouseAim() {
     const hullQuaternion = new THREE.Quaternion();
     player.hull.getWorldQuaternion(hullQuaternion);
 
-    const inverseHull = hullQuaternion.clone().invert();
-
     const localDirection = worldDirection.clone()
-        .applyQuaternion(inverseHull);
+        .applyQuaternion(hullQuaternion.clone().invert());
 
     const desiredYaw = Math.atan2(
         localDirection.x,
@@ -313,23 +293,17 @@ function updateMouseAim() {
         );
 
     const horizontal = Math.sqrt(
-        turretDirection.x * turretDirection.x +
-        turretDirection.z * turretDirection.z
-    );
-
-    targetGunElevation = Math.atan2(
-        -turretDirection.y,
-        horizontal
+        turretDirection.x ** 2 +
+        turretDirection.z ** 2
     );
 
     targetGunElevation = THREE.MathUtils.clamp(
-        targetGunElevation,
+        Math.atan2(-turretDirection.y, horizontal),
         player.minGunElevation,
         player.maxGunElevation
     );
 }
 
-// Smooth angle movement.
 function moveTowardAngle(current, target, maxStep) {
     const difference = Math.atan2(
         Math.sin(target - current),
@@ -360,22 +334,26 @@ function updateTurret(deltaTime) {
     player.setGunElevation(gunElevation);
 }
 
-// Camera follows mouse movement.
+// Camera orbit: cursor position directly controls orbit.
 function updateCamera(deltaTime) {
     const tankPosition = new THREE.Vector3();
     player.hull.getWorldPosition(tankPosition);
 
     const hullYaw = player.hull.rotation.y;
 
-    // Horizontal mouse movement rotates the camera around the tank.
-    const cameraYaw = hullYaw + mouse.x * CAMERA_YAW_RANGE;
-
-    // Vertical mouse movement changes camera elevation.
-    const cameraPitch = THREE.MathUtils.clamp(
-        CAMERA_BASE_PITCH - mouse.y * CAMERA_PITCH_RANGE,
+    const desiredYaw = mouseX * CAMERA_YAW_RANGE;
+    const desiredPitch = THREE.MathUtils.clamp(
+        CAMERA_BASE_PITCH - mouseY * CAMERA_PITCH_RANGE,
         0.08,
-        0.65
+        0.85
     );
+
+    const smoothing = 1 - Math.exp(-7 * deltaTime);
+
+    cameraYawOffset += (desiredYaw - cameraYawOffset) * smoothing;
+    cameraPitch += (desiredPitch - cameraPitch) * smoothing;
+
+    const cameraYaw = hullYaw + cameraYawOffset;
 
     const horizontalDistance =
         CAMERA_DISTANCE * Math.cos(cameraPitch);
@@ -389,27 +367,17 @@ function updateCamera(deltaTime) {
         tankPosition.z - Math.cos(cameraYaw) * horizontalDistance
     );
 
-    const smoothing = 1 - Math.pow(0.001, deltaTime);
-
     camera.position.lerp(desiredPosition, smoothing);
 
-    const forward = new THREE.Vector3(
-        Math.sin(hullYaw),
-        0,
-        Math.cos(hullYaw)
-    );
-
-    const focusPoint = tankPosition.clone()
-        .addScaledVector(forward, 12);
-
-    focusPoint.y += 1.5;
+    const lookTarget = tankPosition.clone();
+    lookTarget.y += 1.7;
 
     camera.up.set(0, 1, 0);
-    camera.lookAt(focusPoint);
+    camera.lookAt(lookTarget);
     camera.updateMatrixWorld();
 }
 
-// Project actual cannon direction onto the screen.
+// Green reticle follows actual barrel direction.
 function updateGunReticle() {
     const muzzle = player.getMuzzlePosition();
     const direction = player.getShotDirection();
@@ -421,7 +389,9 @@ function updateGunReticle() {
 
     if (
         aimPoint.z < -1 ||
-        aimPoint.z > 1
+        aimPoint.z > 1 ||
+        !Number.isFinite(aimPoint.x) ||
+        !Number.isFinite(aimPoint.y)
     ) {
         gunReticle.style.display = "none";
         return;
@@ -429,18 +399,16 @@ function updateGunReticle() {
 
     gunReticle.style.display = "block";
 
-    const screenX = (aimPoint.x + 1) * 0.5 * window.innerWidth;
-    const screenY = (1 - aimPoint.y) * 0.5 * window.innerHeight;
+    gunReticle.style.left =
+        ((aimPoint.x + 1) * 0.5 * window.innerWidth) + "px";
 
-    gunReticle.style.left = screenX + "px";
-    gunReticle.style.top = screenY + "px";
+    gunReticle.style.top =
+        ((1 - aimPoint.y) * 0.5 * window.innerHeight) + "px";
 }
 
 // Shooting
 document.addEventListener("mousedown", e => {
-    if (e.button !== 0) return;
-    if (reloadTimer > 0) return;
-
+    if (e.button !== 0 || reloadTimer > 0) return;
     fireShell();
 });
 
@@ -470,7 +438,6 @@ function fireShell() {
     reloadTimer = RELOAD_TIME;
 }
 
-// Impact
 function createImpact(position) {
     const explosion = new THREE.Mesh(
         new THREE.SphereGeometry(0.3, 16, 16),
@@ -487,29 +454,20 @@ function createImpact(position) {
     });
 }
 
-// Shell physics
 function updateShells(deltaTime) {
     for (let i = shells.length - 1; i >= 0; i--) {
         const shell = shells[i];
-
         const oldPosition = shell.mesh.position.clone();
 
-        shell.mesh.position.addScaledVector(
-            shell.velocity,
-            deltaTime
-        );
-
+        shell.mesh.position.addScaledVector(shell.velocity, deltaTime);
         shell.velocity.y -= 9.81 * deltaTime;
         shell.age += deltaTime;
 
-        const direction = shell.mesh.position.clone()
-            .sub(oldPosition);
-
+        const direction = shell.mesh.position.clone().sub(oldPosition);
         const distance = direction.length();
 
         shell.trail.position.copy(
-            oldPosition.add(shell.mesh.position)
-                .multiplyScalar(0.5)
+            oldPosition.add(shell.mesh.position).multiplyScalar(0.5)
         );
 
         shell.trail.quaternion.setFromUnitVectors(
@@ -517,23 +475,13 @@ function updateShells(deltaTime) {
             direction.clone().normalize()
         );
 
-        shell.trail.scale.set(
-            1,
-            Math.max(distance, 0.01),
-            1
-        );
+        shell.trail.scale.set(1, Math.max(distance, 0.01), 1);
 
         const terrainY = world.getHeightAt
-            ? world.getHeightAt(
-                shell.mesh.position.x,
-                shell.mesh.position.z
-            )
+            ? world.getHeightAt(shell.mesh.position.x, shell.mesh.position.z)
             : 0;
 
-        if (
-            shell.mesh.position.y <= terrainY ||
-            shell.age >= SHELL_LIFETIME
-        ) {
+        if (shell.mesh.position.y <= terrainY || shell.age >= SHELL_LIFETIME) {
             if (shell.mesh.position.y <= terrainY) {
                 createImpact(shell.mesh.position);
             }
@@ -545,7 +493,6 @@ function updateShells(deltaTime) {
     }
 }
 
-// Effects
 function updateEffects(deltaTime) {
     for (let i = effects.length - 1; i >= 0; i--) {
         const effect = effects[i];
@@ -575,31 +522,18 @@ function updateMovement(deltaTime) {
         (keys["KeyD"] ? 1 : 0) -
         (keys["KeyA"] ? 1 : 0);
 
-    const acceleration = 4.8;
-    const maxSpeed = 13;
-    const reverseSpeed = 4;
-
-    speed += forwardInput * acceleration * deltaTime;
+    speed += forwardInput * 4.8 * deltaTime;
 
     if (!forwardInput) {
         speed *= Math.pow(0.94, deltaTime * 60);
     }
 
-    speed = THREE.MathUtils.clamp(
-        speed,
-        -reverseSpeed,
-        maxSpeed
-    );
-
+    speed = THREE.MathUtils.clamp(speed, -4, 13);
     player.speed = speed;
 
-    const turnRate = 0.65 * Math.min(
-        1,
-        Math.abs(speed) / 3
-    );
+    const turnRate = 0.65 * Math.min(1, Math.abs(speed) / 3);
 
-    player.hull.rotation.y -=
-        turnInput * turnRate * deltaTime;
+    player.hull.rotation.y -= turnInput * turnRate * deltaTime;
 
     const forward = new THREE.Vector3(
         Math.sin(player.hull.rotation.y),
@@ -607,27 +541,17 @@ function updateMovement(deltaTime) {
         Math.cos(player.hull.rotation.y)
     );
 
-    player.hull.position.addScaledVector(
-        forward,
-        speed * deltaTime
-    );
+    player.hull.position.addScaledVector(forward, speed * deltaTime);
 
     const ground = world.getHeightAt
-        ? world.getHeightAt(
-            player.hull.position.x,
-            player.hull.position.z
-        )
+        ? world.getHeightAt(player.hull.position.x, player.hull.position.z)
         : 0;
 
     player.hull.position.y = ground;
 }
 
-// Reload indicator
 function updateHUD() {
-    const fraction = Math.max(
-        0,
-        reloadTimer / RELOAD_TIME
-    );
+    const fraction = Math.max(0, reloadTimer / RELOAD_TIME);
 
     reloadRing.style.borderColor =
         reloadTimer > 0 ? "#ffb34c" : "#ffffff";
@@ -656,6 +580,9 @@ function animate() {
 
     player.update(deltaTime);
 
+    // Update camera matrices after all camera movement.
+    camera.updateMatrixWorld();
+
     updateGunReticle();
     updateShells(deltaTime);
     updateEffects(deltaTime);
@@ -668,15 +595,11 @@ animate();
 
 // Resize
 window.addEventListener("resize", () => {
-    if (world.renderer && world.camera) {
-        world.camera.aspect =
-            window.innerWidth / window.innerHeight;
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
 
-        world.camera.updateProjectionMatrix();
-
-        world.renderer.setSize(
-            window.innerWidth,
-            window.innerHeight
-        );
-    }
+    world.renderer.setSize(
+        window.innerWidth,
+        window.innerHeight
+    );
 });
