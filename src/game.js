@@ -2,6 +2,7 @@
 import { Tank } from "./entities/Tank.js";
 import { Shell } from "./entities/Shell.js";
 import { EnemyAI } from "./ai/EnemyAI.js";
+import { Obstacle } from "./entities/Obstacle.js";
 
 export class Game {
     constructor(canvas, ctx) {
@@ -33,6 +34,29 @@ export class Game {
         this.keys = {};
         this.mouse = { x: 0, y: 0 };
 
+        // Battlefield obstacles
+        this.obstacles = [
+            new Obstacle(350, 350, "tree", 35),
+            new Obstacle(450, 400, "tree", 30),
+            new Obstacle(500, 300, "rock", 25),
+
+            new Obstacle(1250, 350, "building", 55),
+            new Obstacle(1450, 450, "rock", 35),
+
+            new Obstacle(350, 1100, "building", 60),
+            new Obstacle(550, 1200, "tree", 35),
+
+            new Obstacle(1450, 1100, "tree", 40),
+            new Obstacle(1600, 1200, "rock", 35),
+
+            new Obstacle(1000, 500, "tree", 40),
+            new Obstacle(850, 700, "rock", 30),
+            new Obstacle(1200, 1500, "building", 50),
+
+            new Obstacle(1750, 650, "tree", 40),
+            new Obstacle(300, 1650, "tree", 45)
+        ];
+
         window.addEventListener("keydown", e => {
             this.keys[e.key.toLowerCase()] = true;
         });
@@ -52,6 +76,19 @@ export class Game {
             if (e.button === 0) {
                 this.fire();
             }
+        });
+    }
+
+    // Check tank collision with obstacles
+    collidesWithObstacle(x, y, tankRadius = 27) {
+        return this.obstacles.some(obstacle => {
+            const distance = Math.hypot(
+                x - obstacle.x,
+                y - obstacle.y
+            );
+
+            return distance <
+                tankRadius + obstacle.radius;
         });
     }
 
@@ -81,6 +118,11 @@ export class Game {
     }
 
     update(timestamp) {
+        // Save previous player position
+        const oldPlayerX = this.player.x;
+        const oldPlayerY = this.player.y;
+
+        // Update player
         this.player.update(
             this.keys,
             this.mouse,
@@ -88,18 +130,72 @@ export class Game {
             this.canvas
         );
 
+        // Prevent player from entering obstacles
+        if (this.collidesWithObstacle(
+            this.player.x,
+            this.player.y
+        )) {
+            this.player.x = oldPlayerX;
+            this.player.y = oldPlayerY;
+            this.player.speed = 0;
+        }
+
+        // World boundaries
+        this.player.x = Math.max(
+            30,
+            Math.min(this.player.x, this.world.width - 30)
+        );
+
+        this.player.y = Math.max(
+            30,
+            Math.min(this.player.y, this.world.height - 30)
+        );
+
         if (this.reloadTime > 0) {
             this.reloadTime--;
         }
 
-        // Update enemy AI
+        // Update enemies
         for (const enemy of this.enemies) {
+            const oldX = enemy.x;
+            const oldY = enemy.y;
+
             enemy.update(this.player, this.shells);
+
+            if (this.collidesWithObstacle(
+                enemy.x,
+                enemy.y
+            )) {
+                enemy.x = oldX;
+                enemy.y = oldY;
+            }
         }
 
-        // Update projectiles
+        // Update shells
         for (const shell of this.shells) {
             shell.update();
+
+            // Shells disappear when hitting obstacles
+            if (this.obstacles.some(obstacle => {
+                const distance = Math.hypot(
+                    shell.x - obstacle.x,
+                    shell.y - obstacle.y
+                );
+
+                return distance < obstacle.radius;
+            })) {
+                shell.active = false;
+            }
+
+            // Remove shells outside the world
+            if (
+                shell.x < 0 ||
+                shell.y < 0 ||
+                shell.x > this.world.width ||
+                shell.y > this.world.height
+            ) {
+                shell.active = false;
+            }
         }
 
         // Projectile collisions
@@ -135,13 +231,12 @@ export class Game {
                 );
 
                 if (distance < 30) {
-                    this.player.health -= 10;
-                    shell.active = false;
-
                     this.player.health = Math.max(
                         0,
-                        this.player.health
+                        this.player.health - 10
                     );
+
+                    shell.active = false;
 
                     document.getElementById("health").textContent =
                         this.player.health;
@@ -149,7 +244,6 @@ export class Game {
             }
         }
 
-        // Remove inactive projectiles and enemies
         this.shells = this.shells.filter(
             shell => shell.active
         );
@@ -191,7 +285,7 @@ export class Game {
             this.canvas.height
         );
 
-        // Battlefield terrain
+        // Ground
         ctx.fillStyle = "#46553b";
 
         ctx.fillRect(
@@ -228,17 +322,22 @@ export class Game {
             ctx.stroke();
         }
 
-        // Render enemies
+        // Draw obstacles
+        for (const obstacle of this.obstacles) {
+            obstacle.render(ctx, this.camera);
+        }
+
+        // Draw enemies
         for (const enemy of this.enemies) {
             enemy.render(ctx, this.camera);
         }
 
-        // Render projectiles
+        // Draw shells
         for (const shell of this.shells) {
             shell.render(ctx, this.camera);
         }
 
-        // Render player
+        // Draw player
         this.player.render(ctx, this.camera);
     }
 }
