@@ -7,13 +7,14 @@
     <title>Tank Warfare 3D</title>
     <link rel="stylesheet" href="style.css">
 </head>
-
 <body>
     <div id="game-container">
+
         <div id="hud">
+
             <div class="vehicle-info">
                 <h2>TANK WARFARE</h2>
-                <p>Vehicle: MBT</p>
+                <p>Vehicle: T-54 (1951)</p>
                 <p>Health: <span id="health">100</span>%</p>
                 <p>Ammo: <span id="ammo">50</span></p>
             </div>
@@ -32,7 +33,41 @@
                 <p>Tracks: <span id="track-status">OPERATIONAL</span></p>
                 <p>Turret: <span id="turret-status">OPERATIONAL</span></p>
             </div>
+
+            <!-- Aiming reticle -->
+            <div id="aiming-ui">
+
+                <div id="reload-circle">
+                    <svg viewBox="0 0 100 100">
+                        <circle
+                            class="reload-background"
+                            cx="50"
+                            cy="50"
+                            r="44"
+                        />
+                        <circle
+                            id="reload-progress"
+                            cx="50"
+                            cy="50"
+                            r="44"
+                        />
+                    </svg>
+                </div>
+
+                <div id="crosshair">
+                    <div class="crosshair-line top"></div>
+                    <div class="crosshair-line bottom"></div>
+                    <div class="crosshair-line left"></div>
+                    <div class="crosshair-line right"></div>
+                    <div class="crosshair-center"></div>
+                </div>
+
+                <div id="reload-text">READY</div>
+
+            </div>
+
         </div>
+
     </div>
 
     <script type="module" src="src/main.js"></script>
