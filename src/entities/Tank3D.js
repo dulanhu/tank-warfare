@@ -207,8 +207,15 @@ export class Tank3D {
             }
 
             const system = {
-                side, trackX, centerY, radius, halfLength,
-                wheels, sprockets, links, phase: 0
+                side,
+                trackX,
+                centerY,
+                radius,
+                halfLength,
+                wheels,
+                sprockets,
+                links,
+                phase: 0
             };
 
             this.trackSystems.push(system);
@@ -217,14 +224,24 @@ export class Tank3D {
     }
 
     positionTrackLinks(system) {
-        const { links, phase, centerY, radius, halfLength, trackX } = system;
+        const {
+            links,
+            phase,
+            centerY,
+            radius,
+            halfLength,
+            trackX
+        } = system;
 
         const straight = halfLength * 2;
         const curve = Math.PI * radius;
         const total = straight * 2 + curve * 2;
 
         for (let i = 0; i < links.length; i++) {
-            const d = (i / links.length * total + phase + total) % total;
+            const rawDistance = i / links.length * total + phase;
+
+            // Always keep each link inside the track loop.
+            const d = ((rawDistance % total) + total) % total;
 
             let y, z, dy, dz;
 
@@ -235,20 +252,26 @@ export class Tank3D {
                 dz = -1;
             } else if (d < straight + curve) {
                 const a = (d - straight) / radius;
+
                 y = centerY + radius * Math.cos(a);
                 z = -halfLength - radius * Math.sin(a);
+
                 dy = -Math.sin(a);
                 dz = -Math.cos(a);
             } else if (d < straight * 2 + curve) {
                 const v = d - straight - curve;
+
                 z = -halfLength + v;
                 y = centerY - radius;
+
                 dy = 0;
                 dz = 1;
             } else {
                 const a = (d - straight * 2 - curve) / radius;
+
                 y = centerY - radius * Math.cos(a);
                 z = halfLength + radius * Math.sin(a);
+
                 dy = Math.sin(a);
                 dz = Math.cos(a);
             }
@@ -266,6 +289,7 @@ export class Tank3D {
             new THREE.CylinderGeometry(1.18, 1.18, 0.22, 48),
             this.darkGreen
         );
+
         ring.position.y = 0;
         this.turret.add(ring);
 
@@ -274,6 +298,7 @@ export class Tank3D {
             new THREE.SphereGeometry(1.35, 48, 32),
             this.green, 0, 0.35, 0
         );
+
         body.scale.set(1.05, 0.72, 1.2);
 
         this.box(this.turret, 1.35, 0.12, 1.45, this.lightGreen, 0, 1.15, -0.05);
@@ -283,13 +308,12 @@ export class Tank3D {
             new THREE.SphereGeometry(0.48, 32, 24),
             this.darkGreen, 0, 0.43, 1.1
         );
+
         mantlet.scale.set(1.35, 0.85, 0.75);
 
         this.gun.position.set(0, 0.43, 1.25);
         this.turret.add(this.gun);
 
-        // CANNON BARREL ASSEMBLY
-        // All cannon parts are aligned along local +Z.
         this.barrelAssembly = new THREE.Group();
         this.gun.add(this.barrelAssembly);
 
@@ -297,6 +321,7 @@ export class Tank3D {
             new THREE.CylinderGeometry(0.13, 0.13, 3.8, 32),
             this.metal
         );
+
         barrel.rotation.x = Math.PI / 2;
         barrel.position.z = 1.9;
         barrel.castShadow = true;
@@ -307,6 +332,7 @@ export class Tank3D {
             new THREE.CylinderGeometry(0.18, 0.18, 0.16, 32),
             this.darkMetal
         );
+
         reinforcingRing.rotation.x = Math.PI / 2;
         reinforcingRing.position.z = 0.55;
         this.barrelAssembly.add(reinforcingRing);
@@ -315,6 +341,7 @@ export class Tank3D {
             new THREE.CylinderGeometry(0.19, 0.19, 0.42, 32),
             this.darkMetal
         );
+
         muzzleBrake.rotation.x = Math.PI / 2;
         muzzleBrake.position.z = 3.95;
         this.barrelAssembly.add(muzzleBrake);
@@ -389,8 +416,15 @@ export class Tank3D {
 
     update(deltaTime) {
         for (const system of this.trackSystems) {
-            // Track belt movement.
-            system.phase -= this.speed * deltaTime;
+            const straight = system.halfLength * 2;
+            const curve = Math.PI * system.radius;
+            const total = straight * 2 + curve * 2;
+
+            // Preserve the original direction while keeping phase bounded.
+            system.phase = (
+                (system.phase - this.speed * deltaTime) % total + total
+            ) % total;
+
             this.positionTrackLinks(system);
 
             for (const wheel of system.wheels) {
