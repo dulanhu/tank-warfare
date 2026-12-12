@@ -13,7 +13,7 @@ player.setPosition(0, 0);
 const keys = {};
 
 let mouseX = 0;
-let mouseY = 0;
+let gunElevation = 0;
 let mouseLocked = false;
 
 window.addEventListener("keydown", event => {
@@ -31,19 +31,23 @@ container.addEventListener("click", () => {
 });
 
 document.addEventListener("pointerlockchange", () => {
-    mouseLocked = document.pointerLockElement === world.renderer.domElement;
+    mouseLocked =
+        document.pointerLockElement === world.renderer.domElement;
 });
 
 document.addEventListener("mousemove", event => {
     if (!mouseLocked) return;
 
+    // Horizontal mouse movement rotates turret
     mouseX -= event.movementX * 0.003;
-    mouseY += event.movementY * 0.002;
 
-    mouseY = THREE.MathUtils.clamp(
-        mouseY,
-        -0.15,
-        0.45
+    // Vertical mouse movement raises and lowers cannon
+    gunElevation -= event.movementY * 0.0015;
+
+    gunElevation = THREE.MathUtils.clamp(
+        gunElevation,
+        THREE.MathUtils.degToRad(-4),
+        THREE.MathUtils.degToRad(17)
     );
 });
 
@@ -61,7 +65,7 @@ function animate(timestamp) {
 
     previousTime = timestamp;
 
-    // Tank movement
+    // Tank acceleration
     if (keys["w"]) {
         player.speed = Math.min(
             player.speed + 5 * deltaTime,
@@ -76,6 +80,7 @@ function animate(timestamp) {
         player.speed *= Math.pow(0.94, deltaTime * 60);
     }
 
+    // Hull steering
     if (keys["a"]) {
         player.hull.rotation.y += 1.5 * deltaTime;
     }
@@ -93,10 +98,13 @@ function animate(timestamp) {
         player.speed * deltaTime
     );
 
-    // Independent turret aiming
+    // Independent turret rotation
     player.turret.rotation.y = mouseX;
 
-    // Camera follows tank
+    // Limited cannon elevation
+    player.setGunElevation(gunElevation);
+
+    // Follow camera
     const offset = cameraOffset.clone();
 
     offset.applyAxisAngle(
@@ -106,7 +114,7 @@ function animate(timestamp) {
 
     world.camera.position.set(
         player.hull.position.x + offset.x,
-        player.hull.position.y + offset.y + mouseY,
+        player.hull.position.y + offset.y,
         player.hull.position.z + offset.z
     );
 
