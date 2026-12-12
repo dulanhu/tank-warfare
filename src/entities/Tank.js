@@ -1,4 +1,3 @@
-
 export class Tank {
     constructor(x, y) {
         this.x = x;
@@ -11,8 +10,6 @@ export class Tank {
         this.maxSpeed = 3;
         this.acceleration = 0.12;
         this.friction = 0.96;
-
-        // Improved steering
         this.rotationSpeed = 0.055;
 
         this.health = 100;
@@ -21,14 +18,8 @@ export class Tank {
     }
 
     update(keys, mouse, camera, canvas) {
-        // Acceleration
-        if (keys["w"]) {
-            this.speed += this.acceleration;
-        }
-
-        if (keys["s"]) {
-            this.speed -= this.acceleration;
-        }
+        if (keys["w"]) this.speed += this.acceleration;
+        if (keys["s"]) this.speed -= this.acceleration;
 
         this.speed = Math.max(
             -this.maxSpeed * 0.5,
@@ -37,20 +28,12 @@ export class Tank {
 
         this.speed *= this.friction;
 
-        // Steering: rotate even when stationary
-        if (keys["a"]) {
-            this.angle -= this.rotationSpeed;
-        }
+        if (keys["a"]) this.angle -= this.rotationSpeed;
+        if (keys["d"]) this.angle += this.rotationSpeed;
 
-        if (keys["d"]) {
-            this.angle += this.rotationSpeed;
-        }
-
-        // Movement follows tank orientation
         this.x += Math.sin(this.angle) * this.speed;
         this.y -= Math.cos(this.angle) * this.speed;
 
-        // Turret independently follows mouse
         const worldMouseX = mouse.x + camera.x;
         const worldMouseY = mouse.y + camera.y;
 
@@ -68,16 +51,15 @@ export class Tank {
             this.y - camera.y
         );
 
-        // Rotate entire hull and tracks
         ctx.rotate(this.angle);
 
-        // Tracks
-        ctx.fillStyle = "#252a22";
-        ctx.fillRect(-25, -34, 12, 68);
-        ctx.fillRect(13, -34, 12, 68);
+        // Left and right tracks
+        ctx.fillStyle = "#20251f";
+        ctx.fillRect(-25, -35, 12, 70);
+        ctx.fillRect(13, -35, 12, 70);
 
         // Track details
-        ctx.strokeStyle = "#77806c";
+        ctx.strokeStyle = "#788071";
         ctx.lineWidth = 2;
 
         for (let i = -28; i <= 28; i += 8) {
@@ -89,17 +71,38 @@ export class Tank {
             ctx.stroke();
         }
 
-        // Hull
+        // Main hull
         ctx.fillStyle = "#526746";
         ctx.fillRect(-16, -32, 32, 64);
 
+        // Front armor plate
+        ctx.fillStyle = "#71845b";
+        ctx.beginPath();
+        ctx.moveTo(-16, -32);
+        ctx.lineTo(16, -32);
+        ctx.lineTo(12, -20);
+        ctx.lineTo(-12, -20);
+        ctx.closePath();
+        ctx.fill();
+
+        // Front headlights
+        ctx.fillStyle = "#e3d69b";
+        ctx.fillRect(-12, -29, 5, 4);
+        ctx.fillRect(7, -29, 5, 4);
+
+        // Rear engine vents
+        ctx.fillStyle = "#303a2c";
+        for (let i = 0; i < 4; i++) {
+            ctx.fillRect(-10, 13 + i * 5, 20, 2);
+        }
+
+        // Hull outline
         ctx.strokeStyle = "#263c27";
         ctx.lineWidth = 2;
         ctx.strokeRect(-16, -32, 32, 64);
 
-        // Turret
+        // Independent turret
         ctx.save();
-
         ctx.rotate(this.turretAngle - this.angle);
 
         ctx.fillStyle = "#71835b";
