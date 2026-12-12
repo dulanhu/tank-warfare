@@ -7,10 +7,15 @@ export class Tank3D {
 
         this.hull = new THREE.Group();
         this.turret = new THREE.Group();
+        this.gun = new THREE.Group();
 
         this.speed = 0;
         this.health = 100;
         this.stabilizer = true;
+
+        this.minGunElevation = THREE.MathUtils.degToRad(-4);
+        this.maxGunElevation = THREE.MathUtils.degToRad(17);
+        this.gunElevation = 0;
 
         this.green = new THREE.MeshStandardMaterial({
             color: 0x46583a,
@@ -56,13 +61,11 @@ export class Tank3D {
     }
 
     buildHull() {
-        // Main hull
         this.addBox(
             this.hull, 3.2, 1.0, 6.0,
             this.green, 0, 1.05, 0
         );
 
-        // Sloped front armor
         const front = this.addBox(
             this.hull, 3.1, 0.8, 1.0,
             this.green, 0, 1.25, -2.65
@@ -70,13 +73,11 @@ export class Tank3D {
 
         front.rotation.x = -0.25;
 
-        // Rear engine deck
         this.addBox(
             this.hull, 2.5, 0.12, 1.5,
             this.darkGreen, 0, 1.6, 2.0
         );
 
-        // Engine vents
         for (let i = -2; i <= 2; i++) {
             this.addBox(
                 this.hull, 0.12, 0.04, 1.0,
@@ -84,7 +85,6 @@ export class Tank3D {
             );
         }
 
-        // Front lights
         for (const x of [-1.15, 1.15]) {
             const light = new THREE.Mesh(
                 new THREE.CylinderGeometry(0.13, 0.13, 0.12, 16),
@@ -102,14 +102,12 @@ export class Tank3D {
 
     buildTracks() {
         for (const side of [-1, 1]) {
-            // Track assembly
             this.addBox(
                 this.hull, 0.65, 0.85, 5.8,
                 this.trackMaterial,
                 side * 1.75, 0.75, 0
             );
 
-            // Five road wheels per side
             for (let i = 0; i < 5; i++) {
                 const wheel = new THREE.Mesh(
                     new THREE.CylinderGeometry(
@@ -129,7 +127,6 @@ export class Tank3D {
                 wheel.receiveShadow = true;
                 this.hull.add(wheel);
 
-                // Wheel hub
                 const hub = new THREE.Mesh(
                     new THREE.CylinderGeometry(
                         0.16, 0.16, 0.26, 16
@@ -144,7 +141,6 @@ export class Tank3D {
                 this.hull.add(hub);
             }
 
-            // Track top detail
             this.addBox(
                 this.hull, 0.12, 0.12, 5.4,
                 this.metal,
@@ -156,7 +152,6 @@ export class Tank3D {
     buildTurret() {
         this.turret.position.set(0, 1.65, 0.2);
 
-        // Turret base
         const base = new THREE.Mesh(
             new THREE.CylinderGeometry(1.35, 1.45, 0.35, 32),
             this.darkGreen
@@ -165,7 +160,6 @@ export class Tank3D {
         base.position.y = 0.1;
         this.turret.add(base);
 
-        // Rounded cast turret
         const dome = new THREE.Mesh(
             new THREE.SphereGeometry(1, 32, 24),
             this.green
@@ -178,52 +172,56 @@ export class Tank3D {
 
         this.turret.add(dome);
 
-        // Cannon barrel
+        // Gun assembly: rotates vertically
+        this.gun.position.set(0, 0.48, -1.0);
+        this.turret.add(this.gun);
+
         const barrel = new THREE.Mesh(
-            new THREE.CylinderGeometry(
-                0.105, 0.15, 4.5, 16
-            ),
+            new THREE.CylinderGeometry(0.105, 0.15, 4.5, 16),
             this.metal
         );
 
         barrel.rotation.x = Math.PI / 2;
-        barrel.position.set(0, 0.48, -2.5);
+        barrel.position.z = -1.5;
         barrel.castShadow = true;
 
-        this.turret.add(barrel);
+        this.gun.add(barrel);
 
-        // Muzzle
         const muzzle = new THREE.Mesh(
-            new THREE.CylinderGeometry(
-                0.16, 0.16, 0.35, 16
-            ),
+            new THREE.CylinderGeometry(0.16, 0.16, 0.35, 16),
             this.darkGreen
         );
 
         muzzle.rotation.x = Math.PI / 2;
-        muzzle.position.set(0, 0.48, -4.75);
+        muzzle.position.z = -3.75;
 
-        this.turret.add(muzzle);
+        this.gun.add(muzzle);
 
         // Commander's cupola
         const cupola = new THREE.Mesh(
-            new THREE.CylinderGeometry(
-                0.38, 0.42, 0.28, 20
-            ),
+            new THREE.CylinderGeometry(0.38, 0.42, 0.28, 20),
             this.darkGreen
         );
 
         cupola.position.set(0.75, 1.15, 0.25);
         this.turret.add(cupola);
-
-        this.hull.add(this.turret);
     }
 
     setPosition(x, z) {
         this.hull.position.set(x, 0, z);
     }
 
+    setGunElevation(angle) {
+        this.gunElevation = THREE.MathUtils.clamp(
+            angle,
+            this.minGunElevation,
+            this.maxGunElevation
+        );
+
+        this.gun.rotation.x = this.gunElevation;
+    }
+
     update(deltaTime) {
-        // Movement and turret controls will be added next.
+        // Additional tank mechanics will be added here.
     }
 }
