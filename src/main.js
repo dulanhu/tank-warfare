@@ -25,7 +25,10 @@ let mouseX = 0;
 let mouseY = 0;
 
 let cameraYawOffset = 0;
-let cameraPitch = 0.30;
+
+// FIX: Define the missing camera pitch constant.
+const CAMERA_BASE_PITCH = 0.30;
+let cameraPitch = CAMERA_BASE_PITCH;
 
 const RELOAD_TIME = 5;
 const SHELL_SPEED = 110;
@@ -580,7 +583,6 @@ function animate() {
 
     player.update(deltaTime);
 
-    // Update camera matrices after all camera movement.
     camera.updateMatrixWorld();
 
     updateGunReticle();
