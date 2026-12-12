@@ -100,7 +100,114 @@ canvas {
     margin: 6px 0;
 }
 
-#game-container > canvas:first-child {
+/* Aiming reticle */
+
+#aiming-ui {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 110px;
+    height: 110px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+#reload-circle {
+    position: absolute;
+    inset: 0;
+}
+
+#reload-circle svg {
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+}
+
+.reload-background {
+    fill: none;
+    stroke: rgba(255, 255, 255, 0.22);
+    stroke-width: 2.5;
+}
+
+#reload-progress {
+    fill: none;
+    stroke: #a8d58a;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-dasharray: 276.46;
+    stroke-dashoffset: 0;
+}
+
+#crosshair {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    top: 0;
+    left: 0;
+}
+
+.crosshair-line {
+    position: absolute;
+    background: rgba(235, 245, 225, 0.95);
+    box-shadow: 0 0 3px black;
+}
+
+.crosshair-line.top,
+.crosshair-line.bottom {
+    width: 2px;
+    height: 13px;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.crosshair-line.top {
+    top: 23px;
+}
+
+.crosshair-line.bottom {
+    bottom: 23px;
+}
+
+.crosshair-line.left,
+.crosshair-line.right {
+    height: 2px;
+    width: 13px;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.crosshair-line.left {
+    left: 23px;
+}
+
+.crosshair-line.right {
+    right: 23px;
+}
+
+.crosshair-center {
+    position: absolute;
+    width: 4px;
+    height: 4px;
+    background: white;
+    border-radius: 50%;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+}
+
+#reload-text {
+    position: absolute;
+    top: 112px;
+    width: 100%;
+    text-align: center;
+    color: #dce8ce;
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    text-shadow: 1px 1px 3px black;
+}
+
+#game-container > canvas {
     position: absolute;
     inset: 0;
     width: 100%;
