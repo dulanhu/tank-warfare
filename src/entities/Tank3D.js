@@ -92,46 +92,27 @@ export class Tank3D {
     }
 
     buildHull() {
-        this.box(
-            this.hull, 3.25, 0.9, 5.6,
-            this.green, 0, 1.05, -0.05
-        );
-
-        this.box(
-            this.hull, 2.95, 0.65, 4.15,
-            this.lightGreen, 0, 1.68, -0.25
-        );
+        this.box(this.hull, 3.25, 0.9, 5.6, this.green, 0, 1.05, -0.05);
+        this.box(this.hull, 2.95, 0.65, 4.15, this.lightGreen, 0, 1.68, -0.25);
 
         const glacis = this.box(
             this.hull, 2.95, 0.82, 1.5,
             this.green, 0, 1.62, 2.0
         );
-
         glacis.rotation.x = -0.38;
 
-        this.box(
-            this.hull, 2.85, 0.2, 1.35,
-            this.darkGreen, 0, 1.98, -2.0
-        );
+        this.box(this.hull, 2.85, 0.2, 1.35, this.darkGreen, 0, 1.98, -2.0);
 
         for (let i = 0; i < 7; i++) {
             this.box(
                 this.hull, 0.12, 0.035, 0.85,
-                this.darkMetal,
-                -1.0 + i * 0.33, 2.1, -2.0
+                this.darkMetal, -1.0 + i * 0.33, 2.1, -2.0
             );
         }
 
         for (const side of [-1, 1]) {
-            this.box(
-                this.hull, 0.35, 0.15, 5.1,
-                this.darkGreen, side * 1.75, 1.05, 0
-            );
-
-            this.box(
-                this.hull, 0.12, 0.45, 3.7,
-                this.green, side * 1.67, 1.35, -0.2
-            );
+            this.box(this.hull, 0.35, 0.15, 5.1, this.darkGreen, side * 1.75, 1.05, 0);
+            this.box(this.hull, 0.12, 0.45, 3.7, this.green, side * 1.67, 1.35, -0.2);
 
             const headlight = this.addMesh(
                 this.hull,
@@ -142,33 +123,13 @@ export class Tank3D {
 
             headlight.scale.set(1, 0.8, 0.5);
 
-            this.box(
-                this.hull, 0.25, 0.12, 0.15,
-                this.darkMetal,
-                side * 1.25, 1.4, 2.65
-            );
-
-            this.box(
-                this.hull, 0.28, 0.15, 0.22,
-                this.darkMetal,
-                side * 1.15, 0.8, 2.8
-            );
+            this.box(this.hull, 0.25, 0.12, 0.15, this.darkMetal, side * 1.25, 1.4, 2.65);
+            this.box(this.hull, 0.28, 0.15, 0.22, this.darkMetal, side * 1.15, 0.8, 2.8);
         }
 
-        this.cylinder(
-            this.hull, 0.35, 0.12,
-            this.darkGreen, -0.85, 2.08, 1.0
-        );
-
-        this.cylinder(
-            this.hull, 0.13, 0.14,
-            this.metal, -0.85, 2.18, 1.0
-        );
-
-        this.box(
-            this.hull, 2.3, 0.12, 0.15,
-            this.darkMetal, 0, 1.05, 2.83
-        );
+        this.cylinder(this.hull, 0.35, 0.12, this.darkGreen, -0.85, 2.08, 1.0);
+        this.cylinder(this.hull, 0.13, 0.14, this.metal, -0.85, 2.18, 1.0);
+        this.box(this.hull, 2.3, 0.12, 0.15, this.darkMetal, 0, 1.05, 2.83);
     }
 
     buildTracks() {
@@ -183,29 +144,12 @@ export class Tank3D {
 
             for (let i = 0; i < 5; i++) {
                 const wheel = new THREE.Group();
-
-                wheel.position.set(
-                    trackX,
-                    centerY,
-                    -2 + i
-                );
+                wheel.position.set(trackX, centerY, -2 + i);
 
                 this.cylinder(wheel, 0.43, 0.34, this.rubber);
-
-                this.cylinder(
-                    wheel, 0.32, 0.37,
-                    this.darkMetal, side * 0.02
-                );
-
-                this.cylinder(
-                    wheel, 0.19, 0.4,
-                    this.metal, side * 0.035
-                );
-
-                this.cylinder(
-                    wheel, 0.1, 0.43,
-                    this.lightGreen, side * 0.05
-                );
+                this.cylinder(wheel, 0.32, 0.37, this.darkMetal, side * 0.02);
+                this.cylinder(wheel, 0.19, 0.4, this.metal, side * 0.035);
+                this.cylinder(wheel, 0.1, 0.43, this.lightGreen, side * 0.05);
 
                 for (let b = 0; b < 8; b++) {
                     const a = b * Math.PI / 4;
@@ -228,27 +172,17 @@ export class Tank3D {
 
             for (const z of [-halfLength, halfLength]) {
                 const sprocket = new THREE.Group();
-
                 sprocket.position.set(trackX, centerY, z);
 
-                this.cylinder(
-                    sprocket, radius, 0.38,
-                    this.darkMetal
-                );
-
-                this.cylinder(
-                    sprocket, 0.29, 0.42,
-                    this.metal, side * 0.03
-                );
+                this.cylinder(sprocket, radius, 0.38, this.darkMetal);
+                this.cylinder(sprocket, 0.29, 0.42, this.metal, side * 0.03);
 
                 for (let i = 0; i < 16; i++) {
                     const a = i * Math.PI / 8;
 
                     this.box(
-                        sprocket,
-                        0.15, 0.14, 0.16,
-                        this.metal,
-                        0,
+                        sprocket, 0.15, 0.14, 0.16,
+                        this.metal, 0,
                         Math.cos(a) * 0.49,
                         Math.sin(a) * 0.49
                     );
@@ -263,30 +197,18 @@ export class Tank3D {
 
                 this.box(
                     link, 0.76, 0.13, 0.19,
-                    i % 2 === 0
-                        ? this.trackMaterial
-                        : this.darkMetal
+                    i % 2 === 0 ? this.trackMaterial : this.darkMetal
                 );
 
-                this.box(
-                    link, 0.15, 0.14, 0.1,
-                    this.darkMetal, 0, -0.11, 0
-                );
+                this.box(link, 0.15, 0.14, 0.1, this.darkMetal, 0, -0.11, 0);
 
                 this.hull.add(link);
                 links.push(link);
             }
 
             const system = {
-                side,
-                trackX,
-                centerY,
-                radius,
-                halfLength,
-                wheels,
-                sprockets,
-                links,
-                phase: 0
+                side, trackX, centerY, radius, halfLength,
+                wheels, sprockets, links, phase: 0
             };
 
             this.trackSystems.push(system);
@@ -295,19 +217,14 @@ export class Tank3D {
     }
 
     positionTrackLinks(system) {
-        const {
-            links, phase, centerY, radius,
-            halfLength, trackX
-        } = system;
+        const { links, phase, centerY, radius, halfLength, trackX } = system;
 
         const straight = halfLength * 2;
         const curve = Math.PI * radius;
         const total = straight * 2 + curve * 2;
 
         for (let i = 0; i < links.length; i++) {
-            const d = (
-                i / links.length * total + phase + total
-            ) % total;
+            const d = (i / links.length * total + phase + total) % total;
 
             let y, z, dy, dz;
 
@@ -318,21 +235,18 @@ export class Tank3D {
                 dz = -1;
             } else if (d < straight + curve) {
                 const a = (d - straight) / radius;
-
                 y = centerY + radius * Math.cos(a);
                 z = -halfLength - radius * Math.sin(a);
                 dy = -Math.sin(a);
                 dz = -Math.cos(a);
             } else if (d < straight * 2 + curve) {
                 const v = d - straight - curve;
-
                 z = -halfLength + v;
                 y = centerY - radius;
                 dy = 0;
                 dz = 1;
             } else {
                 const a = (d - straight * 2 - curve) / radius;
-
                 y = centerY - radius * Math.cos(a);
                 z = halfLength + radius * Math.sin(a);
                 dy = Math.sin(a);
@@ -352,80 +266,63 @@ export class Tank3D {
             new THREE.CylinderGeometry(1.18, 1.18, 0.22, 48),
             this.darkGreen
         );
-
         ring.position.y = 0;
         this.turret.add(ring);
 
         const body = this.addMesh(
             this.turret,
             new THREE.SphereGeometry(1.35, 48, 32),
-            this.green,
-            0, 0.35, 0
+            this.green, 0, 0.35, 0
         );
-
         body.scale.set(1.05, 0.72, 1.2);
 
-        this.box(
-            this.turret, 1.35, 0.12, 1.45,
-            this.lightGreen, 0, 1.15, -0.05
-        );
+        this.box(this.turret, 1.35, 0.12, 1.45, this.lightGreen, 0, 1.15, -0.05);
 
         const mantlet = this.addMesh(
             this.turret,
             new THREE.SphereGeometry(0.48, 32, 24),
-            this.darkGreen,
-            0, 0.43, 1.1
+            this.darkGreen, 0, 0.43, 1.1
         );
-
         mantlet.scale.set(1.35, 0.85, 0.75);
 
         this.gun.position.set(0, 0.43, 1.25);
         this.turret.add(this.gun);
 
-        // CORRECTED CANNON BARREL
-        // Cylinders are normally aligned along Y.
-        // Rotate them so their length follows the gun's +Z axis.
+        // CANNON BARREL ASSEMBLY
+        // All cannon parts are aligned along local +Z.
+        this.barrelAssembly = new THREE.Group();
+        this.gun.add(this.barrelAssembly);
 
-        const barrel = this.cylinder(
-            this.gun, 0.13, 3.8,
-            this.metal, 0, 0, 1.9
+        const barrel = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.13, 0.13, 3.8, 32),
+            this.metal
         );
+        barrel.rotation.x = Math.PI / 2;
+        barrel.position.z = 1.9;
+        barrel.castShadow = true;
+        barrel.receiveShadow = true;
+        this.barrelAssembly.add(barrel);
 
-        barrel.rotation.set(Math.PI / 2, 0, 0);
-
-        const reinforcingRing = this.cylinder(
-            this.gun, 0.18, 0.16,
-            this.darkMetal, 0, 0, 0.55
+        const reinforcingRing = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.18, 0.18, 0.16, 32),
+            this.darkMetal
         );
+        reinforcingRing.rotation.x = Math.PI / 2;
+        reinforcingRing.position.z = 0.55;
+        this.barrelAssembly.add(reinforcingRing);
 
-        reinforcingRing.rotation.set(Math.PI / 2, 0, 0);
-
-        const muzzleBrake = this.cylinder(
-            this.gun, 0.19, 0.42,
-            this.darkMetal, 0, 0, 3.95
+        const muzzleBrake = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.19, 0.19, 0.42, 32),
+            this.darkMetal
         );
+        muzzleBrake.rotation.x = Math.PI / 2;
+        muzzleBrake.position.z = 3.95;
+        this.barrelAssembly.add(muzzleBrake);
 
-        muzzleBrake.rotation.set(Math.PI / 2, 0, 0);
-
-        this.cylinder(
-            this.turret, 0.34, 0.15,
-            this.darkGreen, 0.78, 1.0, -0.38
-        );
-
-        this.cylinder(
-            this.turret, 0.24, 0.12,
-            this.lightGreen, 0.78, 1.12, -0.38
-        );
-
-        this.cylinder(
-            this.turret, 0.3, 0.12,
-            this.darkGreen, -0.77, 1.05, -0.4
-        );
-
-        this.box(
-            this.turret, 0.2, 0.12, 0.22,
-            this.darkMetal, -0.77, 1.15, -0.4
-        );
+        this.cylinder(this.turret, 0.34, 0.15, this.darkGreen, 0.78, 1.0, -0.38);
+        this.cylinder(this.turret, 0.24, 0.12, this.lightGreen, 0.78, 1.12, -0.38);
+        this.cylinder(this.turret, 0.3, 0.12, this.darkGreen, -0.77, 1.05, -0.4);
+        this.box(this.turret, 0.2, 0.12, 0.22, this.darkMetal, -0.77, 1.15, -0.4);
     }
 
     buildMuzzleFlash() {
@@ -492,9 +389,8 @@ export class Tank3D {
 
     update(deltaTime) {
         for (const system of this.trackSystems) {
-            // Corrected track direction.
+            // Track belt movement.
             system.phase -= this.speed * deltaTime;
-
             this.positionTrackLinks(system);
 
             for (const wheel of system.wheels) {
