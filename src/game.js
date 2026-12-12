@@ -1,6 +1,7 @@
 
 import { Tank } from "./entities/Tank.js";
 import { Shell } from "./entities/Shell.js";
+import { EnemyAI } from "./ai/EnemyAI.js";
 
 export class Game {
     constructor(canvas, ctx) {
@@ -16,7 +17,15 @@ export class Game {
 
         this.player = new Tank(1000, 1000);
 
+        this.enemies = [
+            new EnemyAI(600, 600),
+            new EnemyAI(1400, 700),
+            new EnemyAI(700, 1400),
+            new EnemyAI(1500, 1400)
+        ];
+
         this.shells = [];
+
         this.ammo = 50;
         this.reloadTime = 0;
         this.reloadDelay = 25;
@@ -52,18 +61,16 @@ export class Game {
         }
 
         const angle = this.player.turretAngle;
-
-        // Spawn shell in front of the turret
-        const spawnDistance = 48;
+        const distance = 48;
 
         const x = this.player.x +
-            Math.sin(angle) * spawnDistance;
+            Math.sin(angle) * distance;
 
         const y = this.player.y -
-            Math.cos(angle) * spawnDistance;
+            Math.cos(angle) * distance;
 
         this.shells.push(
-            new Shell(x, y, angle)
+            new Shell(x, y, angle, "player")
         );
 
         this.ammo--;
@@ -85,13 +92,70 @@ export class Game {
             this.reloadTime--;
         }
 
+        // Update enemy AI
+        for (const enemy of this.enemies) {
+            enemy.update(this.player, this.shells);
+        }
+
         // Update projectiles
         for (const shell of this.shells) {
             shell.update();
         }
 
+        // Projectile collisions
+        for (const shell of this.shells) {
+            if (!shell.active) continue;
+
+            if (shell.owner === "player") {
+                for (const enemy of this.enemies) {
+                    if (!enemy.active) continue;
+
+                    const distance = Math.hypot(
+                        shell.x - enemy.x,
+                        shell.y - enemy.y
+                    );
+
+                    if (distance < 30) {
+                        enemy.health -= 25;
+                        shell.active = false;
+
+                        if (enemy.health <= 0) {
+                            enemy.active = false;
+                        }
+
+                        break;
+                    }
+                }
+            }
+
+            if (shell.owner === "enemy") {
+                const distance = Math.hypot(
+                    shell.x - this.player.x,
+                    shell.y - this.player.y
+                );
+
+                if (distance < 30) {
+                    this.player.health -= 10;
+                    shell.active = false;
+
+                    this.player.health = Math.max(
+                        0,
+                        this.player.health
+                    );
+
+                    document.getElementById("health").textContent =
+                        this.player.health;
+                }
+            }
+        }
+
+        // Remove inactive projectiles and enemies
         this.shells = this.shells.filter(
             shell => shell.active
+        );
+
+        this.enemies = this.enemies.filter(
+            enemy => enemy.active
         );
 
         // Camera follows player
@@ -127,6 +191,7 @@ export class Game {
             this.canvas.height
         );
 
+        // Battlefield terrain
         ctx.fillStyle = "#46553b";
 
         ctx.fillRect(
@@ -163,7 +228,12 @@ export class Game {
             ctx.stroke();
         }
 
-        // Render shells
+        // Render enemies
+        for (const enemy of this.enemies) {
+            enemy.render(ctx, this.camera);
+        }
+
+        // Render projectiles
         for (const shell of this.shells) {
             shell.render(ctx, this.camera);
         }
