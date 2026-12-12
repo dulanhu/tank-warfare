@@ -24,11 +24,9 @@ const RELOAD_TIME = 5;
 const SHELL_SPEED = 110;
 const SHELL_LIFETIME = 4;
 
-// Basic crew rotation speeds
 const TURRET_SPEED = THREE.MathUtils.degToRad(7);
 const GUN_SPEED = THREE.MathUtils.degToRad(3.1);
 
-// Mouse sensitivity controls how far the turret is asked to turn.
 const MOUSE_SENSITIVITY = 0.002;
 const GUN_SENSITIVITY = 0.0015;
 
@@ -146,13 +144,11 @@ container.addEventListener("click", () => {
     }
 });
 
-// Move target angles with mouse.
-// Actual turret movement is limited in animate().
+// Mouse aiming
 document.addEventListener("mousemove", e => {
     if (document.pointerLockElement !== container) return;
 
     targetTurretYaw -= e.movementX * MOUSE_SENSITIVITY;
-
     targetGunElevation -= e.movementY * GUN_SENSITIVITY;
 
     targetGunElevation = THREE.MathUtils.clamp(
@@ -162,7 +158,7 @@ document.addEventListener("mousemove", e => {
     );
 });
 
-// Move an angle toward its target with a maximum speed.
+// Move an angle toward its target
 function moveTowardAngle(current, target, maxStep) {
     let difference = target - current;
 
@@ -179,14 +175,12 @@ function moveTowardAngle(current, target, maxStep) {
 }
 
 function updateTurret(deltaTime) {
-    // Horizontal rotation: 7 degrees per second
     turretYaw = moveTowardAngle(
         turretYaw,
         targetTurretYaw,
         TURRET_SPEED * deltaTime
     );
 
-    // Vertical rotation: 3.1 degrees per second
     gunElevation = moveTowardAngle(
         gunElevation,
         targetGunElevation,
@@ -327,7 +321,6 @@ function updateEffects(deltaTime) {
         const progress = effect.age / effect.duration;
 
         effect.mesh.scale.setScalar(1 + progress * 5);
-
         effect.mesh.material.opacity = 0.85 * (1 - progress);
 
         if (progress >= 1) {
@@ -339,30 +332,31 @@ function updateEffects(deltaTime) {
     }
 }
 
-// Camera
+// FIXED THIRD-PERSON CAMERA
 function updateCamera() {
-    const target = new THREE.Vector3();
+    const tankPosition = new THREE.Vector3();
 
-    player.turret.getWorldPosition(target);
+    player.hull.getWorldPosition(tankPosition);
 
-    const forward = new THREE.Vector3(
-        Math.sin(turretYaw),
-        0,
-        Math.cos(turretYaw)
-    );
+    // Get the hull's actual forward direction
+    const forward = new THREE.Vector3();
 
-    const desiredPosition = target.clone()
-        .add(forward.clone().multiplyScalar(-11))
-        .add(new THREE.Vector3(0, 5, 0));
+    player.hull.getWorldDirection(forward);
 
-    camera.position.lerp(desiredPosition, 0.12);
+    // Camera stays behind and above the tank
+    const desiredPosition = tankPosition.clone()
+        .addScaledVector(forward, -16)
+        .add(new THREE.Vector3(0, 8, 0));
 
-    const aimDirection = player.getShotDirection();
+    camera.position.lerp(desiredPosition, 0.15);
 
-    const aimPoint = player.getMuzzlePosition()
-        .add(aimDirection.multiplyScalar(100));
+    // Look at the tank instead of looking down the gun barrel
+    const lookTarget = tankPosition.clone()
+        .add(new THREE.Vector3(0, 1.5, 0));
 
-    camera.lookAt(aimPoint);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(lookTarget);
+    camera.updateMatrixWorld();
 }
 
 // Tank movement
@@ -461,12 +455,15 @@ function animate() {
 
     updateShells(deltaTime);
     updateEffects(deltaTime);
+
     updateCamera();
     updateHUD();
 
     world.render();
 }
 
+// Set camera position immediately before starting
+updateCamera();
 animate();
 
 // Window resizing
