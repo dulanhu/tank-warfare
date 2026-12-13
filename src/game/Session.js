@@ -49,7 +49,7 @@ export class Session {
         this.deathTimer = -1;
         this.stats = { shots: 0, hits: 0, penetrations: 0, kills: 0 };
 
-        const match = new Match(this.world, { authoritative: !options.net || options.net.isHost });
+        const match = new Match(this.world, { authoritative: !options.net || options.net.isHost, grace: options.grace });
         this.match = match;
         this.objectives = new Objectives(match, this.playerTeam, options.objectives, { scoring: options.scoring ?? true, finish: options.finish ?? true });
 
@@ -79,6 +79,7 @@ export class Session {
             }
         }
 
+        if (options.spawnProtection === false) for (const v of match.vehicles) v.spawnProtected = false;
         this.world.followTarget = this.player.hull.position;
 
         // Screen.
@@ -91,7 +92,8 @@ export class Session {
 
         this.wireEvents();
         options.net?.attach(this);
-        this.feed.showBanner("Capture points A, B and C", 4);
+        this.graceShown = -1;
+        if (match.graceLeft <= 0) this.feed.showBanner("Capture points A, B and C", 4);
     }
 
     wireEvents() {
@@ -134,6 +136,10 @@ export class Session {
         match.on("pointCaptured", (point, team) => {
             const ours = team === player.team;
             feed.showBanner(ours ? `Point ${point.id} captured` : `The enemy captured point ${point.id}`, 3, ours ? "good" : "bad");
+        });
+        match.on("pointCapturing", (point, team) => {
+            const ours = team === player.team;
+            feed.showPopup(point.id, ours ? `Allies are capturing ${point.id}` : `Enemies are capturing ${point.id}`, ours ? "ally" : "enemy");
         });
         match.on("pointNeutral", (point, lostTeam) => {
             if (lostTeam === player.team) feed.showBanner(`We are losing point ${point.id}`, 3, "bad");
@@ -210,6 +216,14 @@ export class Session {
             controller.updateAim();
             controller.draw();
         }
+        // Countdown to the start of the shooting.
+        const grace = Math.ceil(this.match.graceLeft);
+        if (grace !== this.graceShown && this.graceShown !== 0) {
+            if (grace > 0) this.feed.showBanner(`Guns free in ${grace}`, 1.2);
+            else this.feed.showBanner("Capture points A, B and C", 4);
+            this.graceShown = grace;
+        }
+
         const viewed = this.spectator?.viewed;
         const view = viewed && viewed.team === this.player.team ? viewed : this.player;
         this.feed.update(dt);
@@ -312,7 +326,7 @@ export class Session {
         this.killCam = this.spectator = null;
         this.hud.setVisible(false);
         this.objectiveHud.setVisible(false);
-        for (const e of [this.feed.root, this.feed.incoming, this.feed.kills, this.feed.banner]) e.style.display = "none";
+        for (const e of [this.feed.root, this.feed.incoming, this.feed.kills, this.feed.banner, this.feed.popups]) e.style.display = "none";
     }
 
     dispose() {

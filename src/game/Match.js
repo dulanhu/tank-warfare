@@ -5,12 +5,14 @@ import { resolveShellHit, externalBlast, SHELL_COMBAT } from "../combat/Damage.j
 import { traceArmor } from "../combat/T54Armor.js";
 import { Effects } from "../effects/Effects.js";
 import { Vehicle } from "./Vehicle.js";
+import { GRACE_SECONDS } from "./rules.js";
 
 // Everything that happens in one battle: the tanks, the shells in the
 // air, hits and their effects. Game rules (capture points, winning) sit
 // on top of this in GameMode.
 
 const SHELL_LIFETIME = 7;
+
 
 export class Match {
     constructor(world, options = {}) {
@@ -29,6 +31,7 @@ export class Match {
         // a tank. Everyone else flies shells for show and waits for the
         // host's word on hits.
         this.authoritative = options.authoritative ?? true;
+        this.graceSeconds = options.grace ?? GRACE_SECONDS;
 
         this.shellGeometry = new THREE.SphereGeometry(0.07, 8, 6);
         this.trailGeometry = new THREE.CylinderGeometry(0.035, 0.035, 1, 6);
@@ -220,6 +223,18 @@ export class Match {
 
         if (best && best.t <= objectT && best.t <= groundT) {
             entry.endVehicle = best.vehicle;
+            if (best.vehicle.spawnProtected && best.vehicle.team !== entry.owner?.team) {
+                const point = start.clone().lerp(end, best.t);
+                entry.mesh.position.copy(point);
+                this.effects.sparks(point, direction.clone().negate(), 10);
+                if (this.authoritative) {
+                    const report = this.newReport(entry, best.vehicle, point, "protected");
+                    report.plate = "Spawn protection";
+                    report.distance = entry.travel + start.distanceTo(point);
+                    this.emit("hit", report, point, entry.owner, best.vehicle);
+                }
+                return "gone";
+            }
             if (!this.authoritative) {
                 entry.mesh.position.copy(start).lerp(end, best.t);
                 return "gone";
@@ -243,6 +258,10 @@ export class Match {
         }
 
         return "flying";
+    }
+
+    get graceLeft() {
+        return Math.max(0, this.graceSeconds - this.time);
     }
 
     groundNormal(x, z) {

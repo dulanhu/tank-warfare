@@ -54,6 +54,7 @@ export class NetBattle {
         });
         match.on("pointCaptured", (point, team) => this.lobby.broadcast({ t: "ev", n: "pointCaptured", id: point.id, team }));
         match.on("pointNeutral", (point, team) => this.lobby.broadcast({ t: "ev", n: "pointNeutral", id: point.id, team }));
+        match.on("pointCapturing", (point, team) => this.lobby.broadcast({ t: "ev", n: "pointCapturing", id: point.id, team }));
         match.on("matchOver", (winner, reason) => this.lobby.broadcast({ t: "ev", n: "matchOver", winner, reason }));
     }
 
@@ -93,7 +94,7 @@ export class NetBattle {
     fromClient(id, message) {
         const vehicle = this.vehicle(id);
         if (!vehicle || !vehicle.alive) return;
-        if (message.t === "state" && Array.isArray(message.s) && message.s.length === 9 && message.s.every(Number.isFinite)) {
+        if (message.t === "state" && Array.isArray(message.s) && message.s.length >= 9 && message.s.length <= 16 && message.s.every(Number.isFinite)) {
             vehicle.setNetState(message.s);
         } else if (message.t === "fire" && Array.isArray(message.p) && Array.isArray(message.d)) {
             const start = vec(message.p);
@@ -101,6 +102,9 @@ export class NetBattle {
             if (!start.toArray().every(Number.isFinite) || !direction.toArray().every(Number.isFinite)) return;
             // The shot has to come from near that player's tank.
             if (start.distanceTo(vehicle.position) > 15) return;
+            // Nobody may fire during the opening grace period.
+            if (this.session.match.graceLeft > 1) return;
+            vehicle.spawnProtected = false;
             direction.normalize();
             vehicle.justFired = 3;
             vehicle.tank.fireEffect();

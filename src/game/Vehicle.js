@@ -4,6 +4,7 @@ import { resolveCircle } from "../systems/Collision.js";
 import { SHELL_TYPES, RELOAD_TIME } from "../weapons/Ballistics.js";
 import { MODULES, EXTERNAL_MODULES } from "../combat/T54Armor.js";
 import { Driveline, GROUND } from "./Driveline.js";
+import { SPAWN_PROTECT_RADIUS, SPAWN_PROTECT_SECONDS } from "./rules.js";
 
 // One T-54 in the match: its model, engine, turret, gun, ammunition and
 // the condition of every part and crew member. The player, bots and
@@ -25,6 +26,8 @@ const TILT_SMOOTHING = 8;
 const WALL_STOP_THRESHOLD = 0.7;
 
 // Parts the crew can patch up in the field, and how long it takes.
+// Distance between the centres of the two tracks (T-54: 2.64 m).
+const TRACK_SPACING = 2.64;
 const REPAIRABLE = ["engine", "transmission", "trackL", "trackR", "barrel", "breech", "turretDrive"];
 const REPAIR_TIME = 14;
 
@@ -92,6 +95,9 @@ export class Vehicle {
         this.destroyedBy = null;
         this.lastHitBy = null;
         this.frameCache = { stamp: -1 };
+        // Safe from enemy fire until it leaves its start area or fires.
+        this.spawnProtected = true;
+        this.spawnPoint = { x: options.x || 0, z: options.z || 0 };
         this.kills = 0;
     }
 
@@ -223,7 +229,17 @@ export class Vehicle {
     // ------------------------------------------------------------------
     // Update
 
+    updateProtection() {
+        if (!this.spawnProtected) return;
+        const p = this.hull.position;
+        if (this.match.time > SPAWN_PROTECT_SECONDS ||
+            Math.hypot(p.x - this.spawnPoint.x, p.z - this.spawnPoint.z) > SPAWN_PROTECT_RADIUS) {
+            this.spawnProtected = false;
+        }
+    }
+
     update(dt) {
+        this.updateProtection();
         if (!this.alive) {
             this.tank.speed = 0;
             this.tank.update(dt);
@@ -292,37 +308,48 @@ export class Vehicle {
         const hull = this.hull;
         const drive = this.drive;
 
-        // Engine damage cuts power; a broken track, gearbox or a missing
-        // driver stops the tank driving.
+        // Engine damage cuts power; a broken gearbox or a missing driver
+        // stops the tank driving.
         const engine = this.modules.engine.hp;
         drive.powerFactor = engine <= 0 ? 0 : engine < 50 ? 0.55 : 1;
-        const tracksOk = this.working("trackL") && this.working("trackR");
-        drive.canDrive = tracksOk && this.working("transmission") && this.crewAlive("driver") && engine > 0;
+        const left = this.working("trackL");
+        const right = this.working("trackR");
+        drive.canDrive = (left || right) && this.working("transmission") && this.crewAlive("driver") && engine > 0;
+        // With one track broken only the other one pulls: the tank can't
+        // go straight and swings round the broken side.
+        const oneTrack = left !== right;
+        if (oneTrack) drive.powerFactor *= 0.45;
 
         const throttle = drive.canDrive ? this.controls.throttle : 0;
-        const steer = this.crewAlive("driver") && engine > 0 ? this.controls.steer : 0;
+        const steer = this.crewAlive("driver") && engine > 0 && left && right ? this.controls.steer : 0;
 
         const ground = this.groundAt(hull.position.x, hull.position.z);
         const slope = Math.sin(-hull.rotation.x);
-        drive.update(dt, throttle, slope, Math.abs(steer), ground);
+        drive.update(dt, throttle, slope, oneTrack ? 1 : Math.abs(steer), ground);
 
-        // Tracked steering. With one track broken the tank can only
-        // slew round on the other one, slowly.
         let turnRate = 0;
         if (steer !== 0) {
             const moving = Math.min(1, Math.abs(drive.speed) / 4);
             turnRate = THREE.MathUtils.lerp(PIVOT_TURN_RATE, DRIVING_TURN_RATE, moving) * ground.steer;
-            if (!tracksOk) turnRate = this.working("trackL") || this.working("trackR") ? 0.12 : 0;
             if (!this.working("transmission")) turnRate = 0;
         }
         const reverseSteer = drive.speed < -0.3 ? -1 : 1;
         hull.rotation.y -= steer * turnRate * reverseSteer * dt;
 
+        // One working track: it turns the hull about the stopped track.
+        // A broken right track swings the tank to the right going forward.
+        let travel = drive.speed;
+        if (oneTrack) {
+            const side = right ? 1 : -1; // +1: right track works, turns left
+            hull.rotation.y += side * drive.speed * 0.5 / TRACK_SPACING * dt;
+            travel = drive.speed * 0.5;
+        }
+
         const forward = new THREE.Vector3(Math.sin(hull.rotation.y), 0, Math.cos(hull.rotation.y));
         const before = hull.position.clone();
-        const intended = Math.abs(drive.speed) * dt;
+        const intended = Math.abs(travel) * dt;
 
-        hull.position.addScaledVector(forward, drive.speed * dt);
+        hull.position.addScaledVector(forward, travel * dt);
 
         if (this.resolveCollisions(forward) && intended > 1e-5) {
             const moved = hull.position.clone().sub(before);
@@ -430,7 +457,7 @@ export class Vehicle {
 
     get canFire() {
         return this.alive && !!this.loadedShell && this.working("barrel") &&
-            this.working("breech") && this.crewAlive("gunner");
+            this.working("breech") && this.crewAlive("gunner") && this.match.graceLeft <= 0;
     }
 
     selectShell(index) {
@@ -477,6 +504,7 @@ export class Vehicle {
         if (!this.canFire) return false;
         const shell = this.loadedShell;
         this.loadedShell = null;
+        this.spawnProtected = false;
 
         const start = this.tank.getMuzzlePosition();
         const direction = this.tank.getShotDirection();

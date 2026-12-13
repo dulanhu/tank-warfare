@@ -25,6 +25,8 @@ export class Tutorial {
             playerTeam: 0,
             scoring: false,
             finish: false,
+            grace: 0,
+            spawnProtection: false,
             difficulty: "easy",
             objectives: [{ id: "A", name: "Practice point", x: spawn.x, z: spawn.z + 250, r: 20 }],
             roster: [

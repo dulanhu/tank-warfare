@@ -23,6 +23,11 @@ export const SPAWNS = [
 // Low earth banks that a tank can hide its hull behind.
 // Each is a line from (ax, az) to (bx, bz), height h.
 export const BERMS = [
+    // Tall banks screening each start area from the far side of the map
+    { ax: -20, az: -228, bx: 60, bz: -238, h: 4.4 },
+    { ax: 60, az: -238, bx: 135, bz: -225, h: 4.4 },
+    { ax: 0, az: 532, bx: 75, bz: 540, h: 4.4 },
+    { ax: 75, az: 540, bx: 150, bz: 528, h: 4.4 },
     // South approaches
     { ax: -120, az: -60, bx: -60, bz: -40, h: 1.7 },
     { ax: 140, az: -50, bx: 200, bz: -70, h: 1.7 },

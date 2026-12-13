@@ -10,6 +10,7 @@ const OUTCOME_TEXT = {
     ricochet: "RICOCHET",
     "non-penetration": "NON-PENETRATION",
     hit: "HIT",
+    protected: "SPAWN PROTECTED",
     destroyed: "TARGET DESTROYED"
 };
 
@@ -18,7 +19,8 @@ const OUTCOME_CLASS = {
     destroyed: "good",
     ricochet: "warn",
     "non-penetration": "bad",
-    hit: "warn"
+    hit: "warn",
+    protected: "warn"
 };
 
 const DEG = 180 / Math.PI;
@@ -48,6 +50,7 @@ export class CombatFeed {
         this.incoming = el("div", "incoming-feed", document.body);
         this.kills = el("div", "kill-feed", document.body);
         this.banner = el("div", "centre-banner hidden", document.body);
+        this.popups = el("div", "capture-popups", document.body);
         this.bannerTimer = 0;
     }
 
@@ -72,6 +75,7 @@ export class CombatFeed {
         }
         if (report.outcome === "ricochet") lines.push("The shell glanced off the sloped armour.");
         if (report.outcome === "non-penetration") lines.push("The armour stopped the shell.");
+        if (report.outcome === "protected") lines.push("This tank is still in its start area and can't be hurt yet.");
 
         this.cardDetails.innerHTML = "";
         for (const line of lines) el("div", "hit-line", this.cardDetails, line);
@@ -182,7 +186,8 @@ export class CombatFeed {
     // A hit the player's own tank took.
     showIncoming(report, attackerName) {
         const item = el("div", `incoming ${OUTCOME_CLASS[report.outcome] === "good" ? "bad" : "warn"}`, this.incoming);
-        const outcome = report.outcome === "penetration" ? "penetrated your armour"
+        const outcome = report.outcome === "protected" ? "hit you, but spawn protection stopped it"
+            : report.outcome === "penetration" ? "penetrated your armour"
             : report.outcome === "ricochet" ? "ricocheted off you"
                 : report.outcome === "non-penetration" ? "didn't get through" : "hit you";
         el("div", "incoming-title", item, `${attackerName} ${outcome}`);
@@ -201,6 +206,15 @@ export class CombatFeed {
         if (cause) el("span", "kill-cause", item, ` (${cause})`);
         setTimeout(() => item.remove(), 8000);
         while (this.kills.children.length > 6) this.kills.firstChild.remove();
+    }
+
+    // Short notice about a capture point, e.g. "Allies are capturing A".
+    showPopup(letter, text, className = "", seconds = 3.5) {
+        const item = el("div", `capture-popup ${className}`, this.popups);
+        el("span", "capture-popup-letter", item, letter);
+        el("span", "capture-popup-text", item, text);
+        setTimeout(() => item.remove(), seconds * 1000);
+        while (this.popups.children.length > 2) this.popups.firstChild.remove();
     }
 
     showBanner(text, seconds = 3, className = "") {
@@ -225,5 +239,6 @@ export class CombatFeed {
         this.incoming.remove();
         this.kills.remove();
         this.banner.remove();
+        this.popups.remove();
     }
 }

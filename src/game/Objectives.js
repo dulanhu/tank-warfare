@@ -17,7 +17,7 @@ export const START_SCORE = 600;
 // Points a team loses each second for every point the other side holds.
 export const DRAIN_PER_POINT = 0.5;
 export const TANK_COST = 40;
-const CAPTURE_SECONDS = 12;
+const CAPTURE_SECONDS = 25;
 const DECAY_SECONDS = 30;
 
 export const TEAM_COLOURS = { ally: 0x4c9bff, enemy: 0xff5a4a, neutral: 0xf2efe6 };
@@ -132,6 +132,11 @@ export class Objectives {
 
             const capturing = counts[0] > 0 && counts[1] === 0 ? 0
                 : counts[1] > 0 && counts[0] === 0 ? 1 : -1;
+
+            // Tell everyone when a team starts taking a point.
+            const taking = capturing >= 0 && !(point.owner === capturing && Math.abs(point.progress) >= 1) ? capturing : -1;
+            if (taking >= 0 && point.taking !== taking) this.match.emit("pointCapturing", point, taking);
+            point.taking = taking;
 
             if (capturing >= 0) {
                 const n = counts[capturing];
