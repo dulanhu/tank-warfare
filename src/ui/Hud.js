@@ -13,7 +13,13 @@ export class Hud {
         this.canvas.id = "reticle-canvas";
         Object.assign(this.canvas.style, {
             position: "fixed",
-            inset: "0",
+            left: "0",
+            top: "0",
+            // Without an explicit size the canvas shows at its pixel size,
+            // which on high-DPI screens is twice the window and pushes the
+            // centre of the reticle off into the bottom-right corner.
+            width: "100vw",
+            height: "100vh",
             pointerEvents: "none",
             zIndex: "100"
         });
@@ -182,6 +188,8 @@ export class Hud {
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
 
+        let lastLabelY = -Infinity;
+
         for (let range = 200; range <= 2000; range += 200) {
             const y = cy + ballisticsAt(shell, range).angle * pxPerRad;
             const major = range % 400 === 0;
@@ -191,8 +199,11 @@ export class Hud {
             ctx.lineTo(scaleX + (major ? 12 : 6), y);
             ctx.stroke();
 
-            if (major) {
+            // At low zoom the marks crowd together; skip labels that would
+            // overlap the one above.
+            if (major && y - lastLabelY >= 13) {
                 ctx.fillText(String(range / 100), scaleX - 5, y);
+                lastLabelY = y;
             }
         }
 
@@ -201,12 +212,12 @@ export class Hud {
 
         ctx.restore();
 
-        // Magnification readout under the eyepiece.
+        // Magnification readout above the eyepiece.
         ctx.save();
         ctx.fillStyle = "rgba(220, 210, 180, 0.85)";
         ctx.font = "600 13px Arial";
         ctx.textAlign = "center";
-        ctx.fillText(`${state.zoom}x`, cx, cy + radius + 20);
+        ctx.fillText(`${state.zoom}x`, cx, Math.max(16, cy - radius - 10));
         ctx.restore();
     }
 
