@@ -1,5 +1,6 @@
 
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
+import { makeCircle, makeBox } from "./systems/Collision.js";
 
 export class World {
     constructor(container) {
@@ -33,6 +34,12 @@ export class World {
         container.appendChild(this.renderer.domElement);
 
         this.randomSeed = 12345;
+
+        // Solid objects that tanks and shells can hit.
+        this.colliders = [];
+
+        // Tanks cannot drive past this distance from the centre.
+        this.mapLimit = 560;
 
         this.addLighting();
         this.addTerrain();
@@ -326,6 +333,15 @@ export class World {
         positions.forEach((p, i) => {
             const y = this.getHeightAt(p.x, p.z);
 
+            // The trunk is solid; the foliage is not.
+            this.colliders.push(makeCircle(
+                p.x, p.z,
+                0.45 * p.scale,
+                y - 1,
+                y + 4 * p.scale,
+                true
+            ));
+
             dummy.position.set(p.x, y + 2 * p.scale, p.z);
             dummy.scale.setScalar(p.scale);
             dummy.rotation.set(0, this.random() * Math.PI, 0);
@@ -431,14 +447,27 @@ export class World {
                 this.random() * Math.PI,
                 this.random()
             );
+            const sx = s * (0.8 + this.random());
+
             dummy.scale.set(
-                s * (0.8 + this.random()),
+                sx,
                 s * 0.65,
                 s
             );
             dummy.updateMatrix();
 
             rocks.setMatrixAt(i, dummy.matrix);
+
+            // Shells hit every rock. Tanks drive over small ones
+            // and are stopped by big ones.
+            const groundY = this.getHeightAt(x, z);
+            this.colliders.push(makeCircle(
+                x, z,
+                Math.max(sx, s) * 0.85,
+                groundY - 1,
+                groundY + s * 0.95,
+                s > 1.0
+            ));
         }
 
         rocks.castShadow = true;
@@ -518,9 +547,19 @@ export class World {
                 group.add(window);
             }
 
-            group.position.set(x, this.getHeightAt(x, z), z);
-            group.rotation.y = this.random() * Math.PI * 2;
+            const groundY = this.getHeightAt(x, z);
+            const angle = this.random() * Math.PI * 2;
+
+            group.position.set(x, groundY, z);
+            group.rotation.y = angle;
             this.scene.add(group);
+
+            // Walls plus the roof, which reaches about 2 m above them.
+            this.colliders.push(makeBox(
+                x, z, w, l, angle,
+                groundY - 2,
+                groundY + h + 2
+            ));
         }
 
         // Larger industrial buildings
@@ -551,6 +590,12 @@ export class World {
                 z
             );
             this.scene.add(roof);
+
+            this.colliders.push(makeBox(
+                x, z, 13.8, 18.8, 0,
+                this.getHeightAt(x, z) - 2,
+                this.getHeightAt(x, z) + 7.5
+            ));
         }
     }
 

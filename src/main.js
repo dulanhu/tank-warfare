@@ -2,6 +2,7 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
 import { World } from "./world.js";
 import { Tank3D } from "./entities/Tank3D.js";
+import { resolveCircle, raycastSegment } from "./systems/Collision.js";
 
 const container = document.getElementById("game-container");
 const world = new World(container);
@@ -33,6 +34,18 @@ const SHELL_LIFETIME = 4;
 
 const TURRET_SPEED = THREE.MathUtils.degToRad(7);
 const GUN_SPEED = THREE.MathUtils.degToRad(3.1);
+
+// Tank footprint for collisions: three overlapping circles along the hull.
+const TANK_COLLISION_RADIUS = 1.9;
+const TANK_COLLISION_OFFSETS = [-1.6, 0, 1.6];
+
+// Where the ground is sampled to tilt the hull.
+const TANK_HALF_LENGTH = 2.6;
+const TANK_HALF_WIDTH = 1.7;
+const TILT_SMOOTHING = 8;
+const HILL_DRAG = 4.5;
+const WALL_STOP_THRESHOLD = 0.7;
+const WALL_SCRAPE_FRICTION = 3;
 
 const CAMERA_DISTANCE = 16;
 const CAMERA_YAW_RANGE = 2.2;
@@ -407,6 +420,7 @@ function updateShells(deltaTime) {
     for (let i = shells.length - 1; i >= 0; i--) {
         const shell = shells[i];
         const oldPosition = shell.mesh.position.clone();
+        const shellStart = oldPosition.clone();
 
         shell.mesh.position.addScaledVector(shell.velocity, deltaTime);
         shell.velocity.y -= 9.81 * deltaTime;
@@ -426,6 +440,24 @@ function updateShells(deltaTime) {
 
         shell.trail.scale.set(1, Math.max(distance, 0.01), 1);
 
+        // Did the shell hit a building, tree trunk or rock on the way?
+        const objectHit = raycastSegment(
+            world.colliders,
+            shellStart,
+            shell.mesh.position
+        );
+
+        if (objectHit) {
+            const hitPoint = shellStart.clone().lerp(
+                shell.mesh.position,
+                objectHit.t
+            );
+
+            createImpact(hitPoint);
+            removeShell(i);
+            continue;
+        }
+
         const terrainY = world.getHeightAt
             ? world.getHeightAt(shell.mesh.position.x, shell.mesh.position.z)
             : 0;
@@ -435,11 +467,18 @@ function updateShells(deltaTime) {
                 createImpact(shell.mesh.position);
             }
 
-            scene.remove(shell.mesh);
-            scene.remove(shell.trail);
-            shells.splice(i, 1);
+            removeShell(i);
         }
     }
+}
+
+function removeShell(index) {
+    const shell = shells[index];
+
+    scene.remove(shell.mesh);
+    scene.remove(shell.trail);
+    shell.trail.geometry.dispose();
+    shells.splice(index, 1);
 }
 
 function updateEffects(deltaTime) {
@@ -473,12 +512,16 @@ function updateMovement(deltaTime) {
 
     speed += forwardInput * 4.8 * deltaTime;
 
+    // Climbing is slower than driving downhill.
+    if (forwardInput) {
+        speed -= Math.sin(-player.hull.rotation.x) * HILL_DRAG * deltaTime;
+    }
+
     if (!forwardInput) {
         speed *= Math.pow(0.94, deltaTime * 60);
     }
 
     speed = THREE.MathUtils.clamp(speed, -4, 13);
-    player.speed = speed;
 
     const turnRate = 0.65 * Math.min(1, Math.abs(speed) / 3);
 
@@ -490,13 +533,114 @@ function updateMovement(deltaTime) {
         Math.cos(player.hull.rotation.y)
     );
 
+    const before = player.hull.position.clone();
+    const intendedDistance = Math.abs(speed) * deltaTime;
+
     player.hull.position.addScaledVector(forward, speed * deltaTime);
 
-    const ground = world.getHeightAt
-        ? world.getHeightAt(player.hull.position.x, player.hull.position.z)
+    if (resolveTankCollisions(forward) && intendedDistance > 1e-5) {
+        // How much of the move the obstacle blocked:
+        // 0 = scraping along a wall, 1 = driving straight into it.
+        const moved = player.hull.position.clone().sub(before);
+        moved.y = 0;
+        const blocked = THREE.MathUtils.clamp(
+            1 - moved.length() / intendedDistance,
+            0,
+            1
+        );
+
+        if (blocked > WALL_STOP_THRESHOLD) {
+            // Nearly head-on: stop dead.
+            speed = 0;
+        } else {
+            // Glancing: keep sliding, but scraping slows the tank.
+            speed *= 1 - Math.min(1, blocked * WALL_SCRAPE_FRICTION * deltaTime);
+        }
+    }
+
+    // Stay on the map.
+    const limit = world.mapLimit;
+    player.hull.position.x = THREE.MathUtils.clamp(player.hull.position.x, -limit, limit);
+    player.hull.position.z = THREE.MathUtils.clamp(player.hull.position.z, -limit, limit);
+
+    player.speed = speed;
+
+    updateTilt(forward, deltaTime);
+}
+
+// Pushes the tank out of buildings, tree trunks and large rocks.
+function resolveTankCollisions(forward) {
+    let collided = false;
+
+    // A few passes settle corners where two objects meet.
+    for (let pass = 0; pass < 3; pass++) {
+        let pushedThisPass = false;
+
+        for (const offset of TANK_COLLISION_OFFSETS) {
+            const x = player.hull.position.x + forward.x * offset;
+            const z = player.hull.position.z + forward.z * offset;
+
+            const push = resolveCircle(
+                world.colliders,
+                x,
+                z,
+                TANK_COLLISION_RADIUS
+            );
+
+            if (push.hit) {
+                player.hull.position.x += push.x;
+                player.hull.position.z += push.z;
+                pushedThisPass = true;
+                collided = true;
+            }
+        }
+
+        if (!pushedThisPass) break;
+    }
+
+    return collided;
+}
+
+// Sits the hull on the ground and tilts it to match the slope.
+function updateTilt(forward, deltaTime) {
+    const position = player.hull.position;
+
+    // The tank's right side (its local +X axis) in world space.
+    const right = new THREE.Vector3(forward.z, 0, -forward.x);
+
+    const heightAt = (x, z) => world.getHeightAt
+        ? world.getHeightAt(x, z)
         : 0;
 
-    player.hull.position.y = ground;
+    const front = heightAt(
+        position.x + forward.x * TANK_HALF_LENGTH,
+        position.z + forward.z * TANK_HALF_LENGTH
+    );
+    const back = heightAt(
+        position.x - forward.x * TANK_HALF_LENGTH,
+        position.z - forward.z * TANK_HALF_LENGTH
+    );
+    const sideA = heightAt(
+        position.x + right.x * TANK_HALF_WIDTH,
+        position.z + right.z * TANK_HALF_WIDTH
+    );
+    const sideB = heightAt(
+        position.x - right.x * TANK_HALF_WIDTH,
+        position.z - right.z * TANK_HALF_WIDTH
+    );
+    const centre = heightAt(position.x, position.z);
+
+    // Nose up is a negative X rotation with this model.
+    const targetPitch = -Math.atan2(front - back, TANK_HALF_LENGTH * 2);
+    const targetRoll = Math.atan2(sideA - sideB, TANK_HALF_WIDTH * 2);
+
+    const smoothing = 1 - Math.exp(-TILT_SMOOTHING * deltaTime);
+
+    player.hull.rotation.x += (targetPitch - player.hull.rotation.x) * smoothing;
+    player.hull.rotation.z += (targetRoll - player.hull.rotation.z) * smoothing;
+
+    // Rest on the tracks rather than the single point under the centre.
+    position.y = Math.max(centre, (front + back + sideA + sideB) / 4);
 }
 
 function updateHUD() {

@@ -60,6 +60,9 @@ export class Tank3D {
         });
 
         this.hull = new THREE.Group();
+        // Yaw first, then pitch and roll around the tank's own axes,
+        // so the hull can tilt to follow the ground.
+        this.hull.rotation.order = "YXZ";
         this.scene.add(this.hull);
 
         this.turret = new THREE.Group();
