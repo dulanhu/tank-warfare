@@ -4,8 +4,57 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
     <title>Tank Warfare 3D</title>
-    <link rel="stylesheet" href="style.css">
+    <script>
+        // Always load the newest game files. Browsers (and GitHub Pages, which
+        // caches for about 10 minutes) can otherwise keep running old copies of
+        // the scripts after an update. Every page load gets a fresh version tag,
+        // and an import map adds it to each game module, so nested imports are
+        // fresh too. Add any new file under src/ to GAME_MODULES below.
+        (function () {
+            var v = Date.now().toString(36);
+            var GAME_MODULES = [
+                "src/main.js",
+                "src/world.js",
+                "src/world/DesertTerrain.js",
+                "src/world/GeometryBatch.js",
+                "src/world/buildings.js",
+                "src/world/noise.js",
+                "src/world/vegetation.js",
+                "src/entities/Tank3D.js",
+                "src/systems/Collision.js",
+                "src/controls/Input.js",
+                "src/controls/CameraRig.js",
+                "src/weapons/Ballistics.js",
+                "src/ui/Hud.js"
+            ];
+            var imports = {};
+            GAME_MODULES.forEach(function (path) {
+                var url = new URL(path, document.baseURI).href;
+                imports[url] = url + "?v=" + v;
+            });
+            var map = document.createElement("script");
+            map.type = "importmap";
+            map.textContent = JSON.stringify({ imports: imports });
+            document.head.appendChild(map);
+
+            var css = document.createElement("link");
+            css.rel = "stylesheet";
+            css.href = "style.css?v=" + v;
+            document.head.appendChild(css);
+
+            window.addEventListener("DOMContentLoaded", function () {
+                var game = document.createElement("script");
+                game.type = "module";
+                game.src = "src/main.js?v=" + v;
+                document.body.appendChild(game);
+            });
+        })();
+    </script>
+    <noscript><link rel="stylesheet" href="style.css"></noscript>
 </head>
 <body>
     <div id="game-container">
@@ -34,6 +83,5 @@
 
     </div>
 
-    <script type="module" src="src/main.js"></script>
 </body>
 </html>
