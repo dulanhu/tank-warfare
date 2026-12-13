@@ -20,7 +20,7 @@ const SIGHT_PITCH_MIN = -0.32;
 const SIGHT_PITCH_MAX = 0.30;
 
 // Point the camera orbits, above the hull.
-const ORBIT_HEIGHT = 2.7;
+const ORBIT_HEIGHT = 2.3;
 // Raises the camera a little so the tank sits below the crosshair.
 const CAMERA_LIFT = 1.4;
 
@@ -111,7 +111,7 @@ export class CameraRig {
 
         if (this.mode === "sight") {
             this.player.turret.updateWorldMatrix(true, false);
-            this.position.copy(SIGHT_OFFSET)
+            this.position.copy(this.player.sightOffset || SIGHT_OFFSET)
                 .applyMatrix4(this.player.turret.matrixWorld);
         } else {
             const smoothing = 1 - Math.exp(-10 * deltaTime);

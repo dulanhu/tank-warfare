@@ -1,65 +1,46 @@
-
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
+
+// T-54 (1951 production) built from procedural geometry.
+//
+// Proportions follow public figures for the real tank: hull length 6.04 m,
+// width 3.27 m over the tracks, height 2.4 m, 9.0 m long with the gun
+// forward, ground clearance 0.425 m, 580 mm single-pin tracks, five large
+// road wheels a side with a wider gap behind the first, no return rollers,
+// rear drive sprocket, front idler, hemispherical cast turret, and the
+// 100 mm D-10T gun. The 1951 gun has no fume extractor (that arrived with
+// the D-10TG in 1955), only a small counterweight band near the muzzle.
+//
+// Axes: +Z is the front of the tank, +Y is up, +X is the tank's left side.
+// The hull origin sits on the ground under the centre of the hull.
+
+const TRACK_X = 1.345;          // track centreline from the middle
+const TRACK_WIDTH = 0.58;
+const TRACK_THICKNESS = 0.08;
+const WHEEL_RADIUS = 0.415;     // 830 mm road wheels
+const WHEEL_Y = TRACK_THICKNESS + WHEEL_RADIUS;
+const WHEEL_Z = [1.88, 0.78, -0.08, -0.94, -1.80];
+const SPROCKET = { z: -2.62, y: 0.64, r: 0.33 };
+const IDLER = { z: 2.62, y: 0.60, r: 0.30 };
+const LINK_PITCH = 0.137;
+
+const HULL_ROOF_Y = 1.48;
+const FENDER_Y = 1.05;
 
 export class Tank3D {
     constructor(scene) {
         this.scene = scene;
         this.speed = 0;
         this.trackSystems = [];
+        this.wheels = [];
+        this.sprockets = [];
+        this.idlers = [];
 
         // Gun depression and elevation of the real T-54 (degrees from level).
         // Positive means up.
         this.minGunElevation = THREE.MathUtils.degToRad(-5);
         this.maxGunElevation = THREE.MathUtils.degToRad(18);
 
-        this.green = new THREE.MeshStandardMaterial({
-            color: 0x43543a,
-            roughness: 0.85,
-            metalness: 0.12
-        });
-
-        this.lightGreen = new THREE.MeshStandardMaterial({
-            color: 0x65734c,
-            roughness: 0.8
-        });
-
-        this.darkGreen = new THREE.MeshStandardMaterial({
-            color: 0x293729,
-            roughness: 0.9
-        });
-
-        this.metal = new THREE.MeshStandardMaterial({
-            color: 0x777a72,
-            metalness: 0.65,
-            roughness: 0.55
-        });
-
-        this.darkMetal = new THREE.MeshStandardMaterial({
-            color: 0x252a27,
-            metalness: 0.5,
-            roughness: 0.8
-        });
-
-        this.rubber = new THREE.MeshStandardMaterial({
-            color: 0x171917,
-            roughness: 1
-        });
-
-        this.trackMaterial = new THREE.MeshStandardMaterial({
-            color: 0x41443d,
-            metalness: 0.4,
-            roughness: 0.9
-        });
-
-        this.canvas = new THREE.MeshStandardMaterial({
-            color: 0x75634a,
-            roughness: 1
-        });
-
-        this.canvasDark = new THREE.MeshStandardMaterial({
-            color: 0x514533,
-            roughness: 1
-        });
+        this.makeMaterials();
 
         this.hull = new THREE.Group();
         // Yaw first, then pitch and roll around the tank's own axes,
@@ -71,12 +52,126 @@ export class Tank3D {
         this.gun = new THREE.Group();
 
         this.buildHull();
+        this.buildFenderStowage();
+        this.buildRunningGear();
         this.buildTracks();
         this.buildTurret();
+        this.buildGun();
         this.buildMuzzleFlash();
 
-        this.hull.position.set(0, 2.15, 0);
+        // Gunner's sight aperture, in turret space (left of the gun).
+        this.sightOffset = new THREE.Vector3(0.42, 0.5, 1.02);
+
+        this.hull.position.set(0, 0, 0);
     }
+
+    // -----------------------------------------------------------------
+    // Materials
+
+    makeMaterials() {
+        const paintTexture = this.makeNoiseTexture(256, 18);
+        if (paintTexture) paintTexture.repeat.set(2, 2);
+
+        this.paint = new THREE.MeshStandardMaterial({
+            color: 0x4f5c3d,
+            map: paintTexture,
+            roughness: 0.82,
+            metalness: 0.08
+        });
+
+        this.paintDark = new THREE.MeshStandardMaterial({
+            color: 0x3a4630,
+            roughness: 0.86,
+            metalness: 0.08
+        });
+
+        this.castSteel = new THREE.MeshStandardMaterial({
+            color: 0x4b5839,
+            map: this.makeNoiseTexture(256, 30),
+            roughness: 0.9,
+            metalness: 0.06
+        });
+
+        this.metal = new THREE.MeshStandardMaterial({
+            color: 0x6d6d66,
+            metalness: 0.6,
+            roughness: 0.55
+        });
+
+        this.darkMetal = new THREE.MeshStandardMaterial({
+            color: 0x2a2b28,
+            metalness: 0.5,
+            roughness: 0.75
+        });
+
+        this.trackSteel = new THREE.MeshStandardMaterial({
+            color: 0x4a443c,
+            metalness: 0.55,
+            roughness: 0.85
+        });
+
+        this.rubber = new THREE.MeshStandardMaterial({
+            color: 0x1c1c1a,
+            roughness: 1
+        });
+
+        this.glass = new THREE.MeshStandardMaterial({
+            color: 0x1d2a2c,
+            metalness: 0.2,
+            roughness: 0.15
+        });
+
+        this.lamp = new THREE.MeshStandardMaterial({
+            color: 0xd8d4c0,
+            emissive: 0x222018,
+            roughness: 0.3
+        });
+
+        this.canvas = new THREE.MeshStandardMaterial({
+            color: 0x6f6047,
+            roughness: 1
+        });
+    }
+
+    // Fine mottling so large painted panels don't look flat.
+    makeNoiseTexture(size, spread) {
+        if (typeof document === "undefined") return null;
+
+        const canvas = document.createElement("canvas");
+        if (!canvas || !canvas.getContext) return null;
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+
+        if (!ctx || !ctx.createImageData) return null;
+
+        const image = ctx.createImageData(size, size);
+        if (!image || !image.data) return null;
+
+        let seed = 9187;
+        const random = () => {
+            seed = (seed * 16807) % 2147483647;
+            return seed / 2147483647;
+        };
+
+        for (let i = 0; i < size * size; i++) {
+            const n = 255 - random() * spread;
+            image.data[i * 4] = n;
+            image.data[i * 4 + 1] = n;
+            image.data[i * 4 + 2] = n;
+            image.data[i * 4 + 3] = 255;
+        }
+
+        ctx.putImageData(image, 0, 0);
+
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+        texture.colorSpace = THREE.SRGBColorSpace;
+        return texture;
+    }
+
+    // -----------------------------------------------------------------
+    // Helpers
 
     addMesh(parent, geometry, material, x = 0, y = 0, z = 0) {
         const mesh = new THREE.Mesh(geometry, material);
@@ -88,342 +183,390 @@ export class Tank3D {
     }
 
     box(parent, w, h, l, material, x = 0, y = 0, z = 0) {
-        return this.addMesh(
-            parent,
-            new THREE.BoxGeometry(w, h, l),
-            material, x, y, z
-        );
+        return this.addMesh(parent, new THREE.BoxGeometry(w, h, l), material, x, y, z);
     }
 
-    cylinder(parent, radius, length, material, x = 0, y = 0, z = 0) {
+    // Cylinder lying along the X axis (axles, wheels).
+    cylinderX(parent, radius, length, material, x = 0, y = 0, z = 0, segments = 32) {
         const mesh = this.addMesh(
             parent,
-            new THREE.CylinderGeometry(radius, radius, length, 32),
+            new THREE.CylinderGeometry(radius, radius, length, segments),
             material, x, y, z
         );
-
         mesh.rotation.z = Math.PI / 2;
         return mesh;
     }
 
-    // Cylinder with its long axis pointing along the tank's Z axis.
-    cylinderZ(parent, radius, length, material, x, y, z) {
+    // Cylinder lying along the Z axis (barrel, fuel tanks).
+    cylinderZ(parent, radiusFront, radiusBack, length, material, x = 0, y = 0, z = 0, segments = 32) {
         const mesh = this.addMesh(
             parent,
-            new THREE.CylinderGeometry(radius, radius, length, 32),
+            new THREE.CylinderGeometry(radiusFront, radiusBack, length, segments),
             material, x, y, z
         );
-
         mesh.rotation.x = Math.PI / 2;
         return mesh;
     }
 
-    addCable(parent, points, radius = 0.035, material = this.darkMetal) {
+    // Side profile given as [z, y] points, extruded across the X axis.
+    profileX(parent, points, width, material, x = 0) {
+        const shape = new THREE.Shape();
+        shape.moveTo(points[0][0], points[0][1]);
+        for (const [z, y] of points.slice(1)) shape.lineTo(z, y);
+        shape.closePath();
+
+        const geometry = new THREE.ExtrudeGeometry(shape, {
+            depth: width,
+            bevelEnabled: true,
+            bevelThickness: 0.015,
+            bevelSize: 0.015,
+            bevelSegments: 1
+        });
+
+        // Shape X becomes tank Z, shape Y stays Y, extrusion becomes X.
+        geometry.rotateY(-Math.PI / 2);
+        geometry.translate(width / 2, 0, 0);
+        geometry.computeVertexNormals();
+
+        return this.addMesh(parent, geometry, material, x, 0, 0);
+    }
+
+    tube(parent, points, radius, material) {
         const curve = new THREE.CatmullRomCurve3(
             points.map(p => new THREE.Vector3(p[0], p[1], p[2]))
         );
-
         return this.addMesh(
             parent,
-            new THREE.TubeGeometry(curve, 40, radius, 8, false),
+            new THREE.TubeGeometry(curve, 24, radius, 6, false),
             material
         );
     }
 
+    // -----------------------------------------------------------------
+    // Hull
+
     buildHull() {
-        // Main hull armor.
-        this.box(this.hull, 3.25, 0.9, 5.6, this.green, 0, 1.05, -0.05);
-        this.box(this.hull, 2.95, 0.65, 4.15, this.lightGreen, 0, 1.68, -0.25);
+        const hull = this.hull;
 
-        const glacis = this.box(
-            this.hull, 2.95, 0.82, 1.5,
-            this.green, 0, 1.62, 2.0
-        );
-        glacis.rotation.x = -0.38;
+        // Lower hull between the tracks: belly, lower glacis, upper glacis
+        // at 60° from vertical, flat roof, and a slightly raked rear plate.
+        this.profileX(hull, [
+            [-2.82, 0.43],
+            [2.70, 0.43],
+            [3.02, 0.82],
+            [1.88, HULL_ROOF_Y],
+            [-2.86, HULL_ROOF_Y - 0.02],
+            [-3.02, 1.36],
+            [-3.02, 0.60]
+        ], 2.03, this.paint);
 
-        this.box(this.hull, 2.85, 0.2, 1.35, this.darkGreen, 0, 1.98, -2.0);
+        // Sponsons over the tracks, as wide as the fenders' inner edge.
+        this.profileX(hull, [
+            [-3.0, FENDER_Y],
+            [2.64, FENDER_Y],
+            [1.88, HULL_ROOF_Y],
+            [-2.86, HULL_ROOF_Y - 0.02],
+            [-3.0, 1.36]
+        ], 2.8, this.paint);
 
-        // Front armor details.
-        this.box(this.hull, 2.8, 0.12, 0.18, this.darkMetal, 0, 1.28, 2.82);
-
-        for (let i = 0; i < 7; i++) {
-            this.box(
-                this.hull, 0.12, 0.035, 0.85,
-                this.darkMetal, -1.0 + i * 0.33, 2.1, -2.0
-            );
+        // Weld seams along the glacis edges.
+        for (const side of [-1, 1]) {
+            this.tube(hull, [
+                [side * 1.4, FENDER_Y + 0.01, 2.64],
+                [side * 1.4, 1.27, 2.26],
+                [side * 1.4, HULL_ROOF_Y + 0.01, 1.88]
+            ], 0.018, this.paintDark);
         }
 
-        // Side fenders and headlights.
+        // Splash board across the upper glacis.
+        const splash = this.box(hull, 2.1, 0.16, 0.04, this.paint, 0, 1.23, 2.38);
+        splash.rotation.x = -0.52;
         for (const side of [-1, 1]) {
-            this.box(
-                this.hull, 0.35, 0.15, 5.1,
-                this.darkGreen, side * 1.75, 1.05, 0
+            const wing = this.box(hull, 0.7, 0.14, 0.04, this.paint, side * 0.8, 1.22, 2.3);
+            wing.rotation.set(-0.52, side * 0.45, 0);
+        }
+
+        // Tow hooks and nose details.
+        for (const side of [-1, 1]) {
+            const hook = this.addMesh(
+                hull,
+                new THREE.TorusGeometry(0.09, 0.03, 8, 16, Math.PI * 1.3),
+                this.darkMetal,
+                side * 0.75, 0.72, 2.92
             );
+            hook.rotation.set(0, Math.PI / 2, Math.PI / 2);
+        }
 
-            this.box(
-                this.hull, 0.12, 0.45, 3.7,
-                this.green, side * 1.67, 1.35, -0.2
-            );
+        // Driver's hatch, front left of the roof, with two vision blocks.
+        this.cylinderX(hull, 0.21, 0.05, this.paint, 0.66, HULL_ROOF_Y + 0.02, 1.64, 24)
+            .rotation.set(0, 0, 0);
+        this.box(hull, 0.14, 0.07, 0.07, this.glass, 0.56, HULL_ROOF_Y + 0.05, 1.83);
+        this.box(hull, 0.14, 0.07, 0.07, this.glass, 0.78, HULL_ROOF_Y + 0.05, 1.82);
 
-            const headlight = this.addMesh(
-                this.hull,
-                new THREE.SphereGeometry(0.13, 16, 12),
-                this.metal,
-                side * 1.25, 1.55, 2.65
-            );
+        // Headlight with guard on the left of the glacis.
+        const lampBody = this.cylinderZ(hull, 0.09, 0.1, 0.16, this.darkMetal, 1.25, 1.3, 2.44, 16);
+        lampBody.rotation.x = Math.PI / 2 - 0.2;
+        this.cylinderZ(hull, 0.075, 0.075, 0.02, this.lamp, 1.25, 1.32, 2.52, 16);
+        this.box(hull, 0.06, 0.12, 0.06, this.darkMetal, 1.25, 1.2, 2.42);
+        this.tube(hull, [
+            [1.38, 1.18, 2.42], [1.38, 1.44, 2.52], [1.12, 1.44, 2.52], [1.12, 1.18, 2.42]
+        ], 0.012, this.darkMetal);
 
-            headlight.scale.set(1, 0.8, 0.5);
-
-            this.box(
-                this.hull, 0.25, 0.12, 0.15,
-                this.darkMetal, side * 1.25, 1.4, 2.65
-            );
-
-            this.box(
-                this.hull, 0.28, 0.15, 0.22,
-                this.darkMetal, side * 1.15, 0.8, 2.8
-            );
-
-            // Fender support brackets.
-            for (let i = 0; i < 4; i++) {
-                this.box(
-                    this.hull, 0.09, 0.25, 0.12,
-                    this.darkMetal,
-                    side * 1.72, 1.0, -1.8 + i * 1.05
-                );
-            }
-
-            // Small fender storage boxes.
-            this.box(
-                this.hull, 0.48, 0.27, 0.58,
-                this.green, side * 1.75, 1.35, -1.85
-            );
-
-            this.box(
-                this.hull, 0.5, 0.07, 0.6,
-                this.lightGreen, side * 1.75, 1.51, -1.85
-            );
-
-            // Small side fittings.
-            for (let i = 0; i < 3; i++) {
-                this.cylinder(
-                    this.hull, 0.045, 0.13,
-                    this.darkMetal,
-                    side * 1.91, 1.22, -0.9 + i * 0.65
-                );
+        // Engine deck: two louvred grilles and an access hatch.
+        for (const side of [-1, 1]) {
+            this.box(hull, 0.9, 0.04, 1.1, this.paintDark, side * 0.55, HULL_ROOF_Y + 0.01, -2.1);
+            for (let i = 0; i < 9; i++) {
+                this.box(hull, 0.84, 0.03, 0.05, this.paint,
+                    side * 0.55, HULL_ROOF_Y + 0.04, -2.6 + i * 0.12);
             }
         }
+        this.box(hull, 1.3, 0.05, 0.6, this.paint, 0, HULL_ROOF_Y + 0.02, -1.2);
+        for (let i = 0; i < 4; i++) {
+            this.cylinderX(hull, 0.02, 0.1, this.darkMetal, -0.55 + i * 0.37, HULL_ROOF_Y + 0.06, -1.47, 8);
+        }
 
-        // Rear engine deck.
-        this.box(this.hull, 2.65, 0.16, 1.25, this.darkGreen, 0, 2.02, -2.0);
+        // Rear plate details: exhaust deflector on the left side.
+        this.box(hull, 0.45, 0.28, 0.06, this.darkMetal, 1.35, 1.2, -3.02);
 
-        // Engine ventilation grilles.
+        // Fenders, full length over the tracks, with front mudguards.
         for (const side of [-1, 1]) {
-            const grilleX = side * 0.72;
+            const x = side * (TRACK_X + 0.01);
+            this.box(hull, TRACK_WIDTH + 0.02, 0.025, 5.9, this.paint, x, FENDER_Y, -0.05);
 
-            this.box(
-                this.hull, 0.92, 0.035, 1.05,
-                this.darkMetal, grilleX, 2.12, -1.98
+            const front = this.box(hull, TRACK_WIDTH + 0.02, 0.025, 0.42, this.paint, x, FENDER_Y - 0.12, 3.02);
+            front.rotation.x = 0.55;
+
+            // Fender edge lip.
+            this.box(hull, 0.02, 0.06, 5.9, this.paint, side * (TRACK_X + TRACK_WIDTH / 2 + 0.02), FENDER_Y - 0.02, -0.05);
+        }
+
+        // Grab handles and lifting eyes on the roof.
+        for (const [x, z] of [[1.2, 1.7], [-1.2, 1.7], [1.25, -2.7], [-1.25, -2.7]]) {
+            const eye = this.addMesh(
+                hull,
+                new THREE.TorusGeometry(0.06, 0.018, 6, 12),
+                this.darkMetal,
+                x, HULL_ROOF_Y + 0.06, z
             );
+            eye.rotation.y = Math.PI / 2;
+        }
+    }
 
-            for (let i = 0; i < 10; i++) {
-                this.box(
-                    this.hull, 0.045, 0.045, 0.92,
-                    this.metal,
-                    grilleX - 0.4 + i * 0.09,
-                    2.15,
-                    -1.98
-                );
+    buildFenderStowage() {
+        const hull = this.hull;
+
+        // Right fender (-X): three external fuel tanks towards the rear,
+        // stowage boxes forward of them.
+        const rightX = -(TRACK_X + 0.02);
+        for (let i = 0; i < 3; i++) {
+            const z = -0.9 - i * 0.68;
+            this.cylinderZ(hull, 0.21, 0.21, 0.6, this.paint, rightX, FENDER_Y + 0.23, z, 20);
+            this.cylinderZ(hull, 0.215, 0.215, 0.03, this.paintDark, rightX, FENDER_Y + 0.23, z + 0.31, 20);
+            this.box(hull, 0.06, 0.05, 0.06, this.darkMetal, rightX, FENDER_Y + 0.45, z + 0.18);
+        }
+        // Fuel pipe connecting the tanks.
+        this.tube(hull, [
+            [rightX + 0.18, FENDER_Y + 0.3, -0.6],
+            [rightX + 0.18, FENDER_Y + 0.3, -2.6]
+        ], 0.015, this.darkMetal);
+
+        for (const [z, l] of [[1.9, 0.9], [0.75, 1.0]]) {
+            this.box(hull, 0.46, 0.36, l, this.paint, rightX, FENDER_Y + 0.19, z);
+            this.box(hull, 0.48, 0.03, l + 0.02, this.paintDark, rightX, FENDER_Y + 0.37, z);
+        }
+
+        // Left fender (+X): tool and spares boxes, an oil tank at the rear.
+        const leftX = TRACK_X + 0.02;
+        for (const [z, l, h] of [[1.95, 0.8, 0.3], [0.9, 1.1, 0.34], [-0.4, 0.9, 0.3]]) {
+            this.box(hull, 0.46, h, l, this.paint, leftX, FENDER_Y + h / 2, z);
+            this.box(hull, 0.48, 0.03, l + 0.02, this.paintDark, leftX, FENDER_Y + h, z);
+        }
+        this.cylinderZ(hull, 0.2, 0.2, 0.62, this.paint, leftX, FENDER_Y + 0.22, -1.55, 20);
+
+        // Unditching log carried across the rear.
+        this.cylinderX(hull, 0.11, 2.9, this.canvas, 0, 1.25, -3.18, 12);
+        for (const side of [-1, 1]) {
+            this.box(hull, 0.06, 0.26, 0.2, this.darkMetal, side * 1.2, 1.2, -3.12);
+        }
+
+        // Two spare fuel drums on brackets at the rear.
+        for (const side of [-1, 1]) {
+            this.cylinderX(hull, 0.29, 0.86, this.paint, side * 0.7, 0.82, -3.42, 24);
+            for (const offset of [-0.25, 0.25]) {
+                this.cylinderX(hull, 0.295, 0.03, this.paintDark, side * 0.7 + offset, 0.82, -3.42, 24);
+            }
+            this.box(hull, 0.06, 0.08, 0.5, this.darkMetal, side * 0.7, 0.5, -3.25);
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Running gear
+
+    makeRoadWheel(side) {
+        const wheel = new THREE.Group();
+
+        // Paired wheel: two rubber-tyred discs with the track horns between.
+        for (const offset of [-0.15, 0.15]) {
+            const x = offset;
+            this.cylinderX(wheel, WHEEL_RADIUS, 0.12, this.rubber, x, 0, 0, 36);
+            this.cylinderX(wheel, WHEEL_RADIUS - 0.06, 0.13, this.paint, x, 0, 0, 36);
+
+            // "Starfish" pressed disc: five ribs from hub to rim.
+            for (let i = 0; i < 5; i++) {
+                const a = i * Math.PI * 2 / 5;
+                const rib = this.box(wheel, 0.03, 0.06, 0.3, this.paint,
+                    x + Math.sign(offset) * 0.07,
+                    Math.sin(a) * 0.17, Math.cos(a) * 0.17);
+                rib.rotation.x = -a;
+            }
+        }
+
+        // Hub cap on the outside.
+        this.cylinderX(wheel, 0.1, 0.06, this.paintDark, side * 0.24, 0, 0, 20);
+        this.cylinderX(wheel, 0.05, 0.04, this.darkMetal, side * 0.28, 0, 0, 16);
+
+        // Bolt ring.
+        for (let i = 0; i < 8; i++) {
+            const a = i * Math.PI / 4;
+            this.cylinderX(wheel, 0.015, 0.03, this.darkMetal, side * 0.22,
+                Math.sin(a) * 0.075, Math.cos(a) * 0.075, 6);
+        }
+
+        return wheel;
+    }
+
+    buildRunningGear() {
+        for (const side of [-1, 1]) {
+            const x = side * TRACK_X;
+
+            for (const z of WHEEL_Z) {
+                const wheel = this.makeRoadWheel(side);
+                wheel.position.set(x, WHEEL_Y, z);
+                this.hull.add(wheel);
+                this.wheels.push(wheel);
+
+                // Swing arm from the hull side to the hub (torsion bars).
+                const arm = this.box(this.hull, 0.1, 0.12, 0.46, this.darkMetal,
+                    side * (TRACK_X - 0.36), WHEEL_Y + 0.1, z - 0.2);
+                arm.rotation.x = 0.4;
             }
 
-            // Engine deck hinges.
-            for (let i = 0; i < 3; i++) {
-                this.box(
-                    this.hull, 0.12, 0.06, 0.18,
-                    this.darkMetal,
-                    side * 1.25, 2.12, -2.35 + i * 0.35
-                );
+            // Rear drive sprocket: 13 teeth per ring, two rings.
+            const sprocket = new THREE.Group();
+            sprocket.position.set(x, SPROCKET.y, SPROCKET.z);
+            this.cylinderX(sprocket, SPROCKET.r * 0.85, 0.42, this.paint, 0, 0, 0, 28);
+            this.cylinderX(sprocket, 0.12, 0.5, this.paintDark, 0, 0, 0, 20);
+            for (const ring of [-0.13, 0.13]) {
+                for (let i = 0; i < 13; i++) {
+                    const a = i * Math.PI * 2 / 13;
+                    const tooth = this.box(sprocket, 0.06, 0.1, 0.09, this.metal,
+                        ring, Math.sin(a) * (SPROCKET.r - 0.01), Math.cos(a) * (SPROCKET.r - 0.01));
+                    tooth.rotation.x = -a;
+                }
+            }
+            this.hull.add(sprocket);
+            this.sprockets.push(sprocket);
+
+            // Front idler.
+            const idler = new THREE.Group();
+            idler.position.set(x, IDLER.y, IDLER.z);
+            for (const offset of [-0.15, 0.15]) {
+                this.cylinderX(idler, IDLER.r, 0.12, this.paint, offset, 0, 0, 28);
+            }
+            this.cylinderX(idler, 0.09, 0.5, this.paintDark, 0, 0, 0, 16);
+            for (let i = 0; i < 6; i++) {
+                const a = i * Math.PI / 3;
+                this.cylinderX(idler, 0.05, 0.42, this.darkMetal, 0,
+                    Math.sin(a) * 0.17, Math.cos(a) * 0.17, 10);
+            }
+            this.hull.add(idler);
+            this.idlers.push(idler);
+        }
+    }
+
+    // Closed track path in the hull's Y/Z plane, sampled evenly by length.
+    buildTrackPath() {
+        const points = [];
+        const arc = (cz, cy, r, from, to, steps) => {
+            for (let i = 0; i <= steps; i++) {
+                const a = from + (to - from) * i / steps;
+                points.push(new THREE.Vector3(0, cy + Math.sin(a) * r, cz + Math.cos(a) * r));
+            }
+        };
+
+        const centre = TRACK_THICKNESS / 2;
+        const linkR = r => r + TRACK_THICKNESS / 2;
+
+        // Bottom run, front to back, under the road wheels.
+        points.push(new THREE.Vector3(0, centre, WHEEL_Z[0] + 0.2));
+        for (const z of WHEEL_Z) points.push(new THREE.Vector3(0, centre, z));
+        points.push(new THREE.Vector3(0, centre, WHEEL_Z[4] - 0.2));
+
+        // Round the rear sprocket, from below to the top.
+        arc(SPROCKET.z, SPROCKET.y, linkR(SPROCKET.r), -Math.PI * 0.62, -Math.PI * 1.5, 14);
+
+        // Top run, rear to front, resting on the road wheels with sag.
+        const topY = WHEEL_Y + WHEEL_RADIUS + TRACK_THICKNESS / 2;
+        for (let i = WHEEL_Z.length - 1; i >= 0; i--) {
+            points.push(new THREE.Vector3(0, topY, WHEEL_Z[i]));
+            if (i > 0) {
+                const mid = (WHEEL_Z[i] + WHEEL_Z[i - 1]) / 2;
+                points.push(new THREE.Vector3(0, topY - 0.035, mid));
             }
         }
 
-        // Rear access panels.
-        this.box(this.hull, 2.6, 0.12, 0.3, this.green, 0, 1.75, -2.75);
+        // Round the front idler, from the top down to the bottom run.
+        arc(IDLER.z, IDLER.y, linkR(IDLER.r), Math.PI * 0.5, -Math.PI * 0.45, 12);
 
-        for (const side of [-1, 1]) {
-            this.box(
-                this.hull, 0.75, 0.08, 0.42,
-                this.darkGreen, side * 0.85, 1.82, -2.7
-            );
+        const curve = new THREE.CatmullRomCurve3(points, true, "centripetal", 0.3);
+        const length = curve.getLength();
+
+        const samples = 720;
+        const positions = [];
+        const tangents = [];
+        for (let i = 0; i < samples; i++) {
+            const u = i / samples;
+            positions.push(curve.getPointAt(u));
+            tangents.push(curve.getTangentAt(u));
         }
 
-        // Rear fuel drums.
-        for (const side of [-1, 1]) {
-            const drum = new THREE.Group();
-            drum.position.set(side * 0.78, 0.78, -2.94);
-            this.hull.add(drum);
+        // Average point, to tell which side of each link faces outward.
+        const middle = new THREE.Vector3();
+        for (const p of positions) middle.add(p);
+        middle.divideScalar(positions.length);
 
-            this.cylinder(drum, 0.31, 1.12, this.darkGreen);
-
-            for (const x of [-0.38, 0.38]) {
-                const band = this.cylinder(
-                    drum, 0.325, 0.08, this.darkMetal, x
-                );
-            }
-
-            this.cylinder(drum, 0.22, 1.14, this.green, 0, 0.015, 0);
-
-            // Drum end caps.
-            for (const x of [-0.58, 0.58]) {
-                this.cylinder(drum, 0.25, 0.035, this.darkGreen, x);
-                this.cylinder(drum, 0.08, 0.045, this.metal, x * 1.04);
-            }
-        }
-
-        // Rear tow hooks and brackets.
-        for (const side of [-1, 1]) {
-            this.box(
-                this.hull, 0.35, 0.2, 0.22,
-                this.darkMetal, side * 1.1, 0.92, -2.91
-            );
-
-            this.cylinder(
-                this.hull, 0.12, 0.22,
-                this.metal, side * 1.1, 0.78, -3.02
-            );
-        }
-
-        // Front towing fittings.
-        for (const side of [-1, 1]) {
-            this.box(
-                this.hull, 0.3, 0.2, 0.2,
-                this.darkMetal, side * 1.25, 0.85, 2.85
-            );
-
-            this.cylinder(
-                this.hull, 0.12, 0.22,
-                this.metal, side * 1.25, 0.72, 2.95
-            );
-        }
-
-        // Tow cables running along the hull sides.
-        for (const side of [-1, 1]) {
-            this.addCable(this.hull, [
-                [side * 1.72, 1.52, 2.25],
-                [side * 1.88, 1.48, 1.6],
-                [side * 1.88, 1.48, 0.2],
-                [side * 1.88, 1.48, -1.2],
-                [side * 1.72, 1.5, -2.4]
-            ], 0.035, this.darkMetal);
-        }
-
-        // Front fender tools.
-        this.box(this.hull, 0.12, 0.12, 0.95, this.darkMetal, -1.42, 1.23, 1.65);
-        this.box(this.hull, 0.12, 0.12, 0.72, this.metal, 1.42, 1.23, 1.55);
-
-        // Exhaust pipes.
-        for (const side of [-1, 1]) {
-            this.cylinderZ(
-                this.hull, 0.12, 0.55,
-                this.darkMetal, side * 1.15, 1.58, -2.55
-            );
-
-            this.cylinderZ(
-                this.hull, 0.08, 0.58,
-                this.metal, side * 1.15, 1.58, -2.58
-            );
-        }
-
-        // Front tow cable attachment bar.
-        this.cylinder(
-            this.hull, 0.09, 2.3,
-            this.darkMetal, 0, 1.05, 2.83
-        );
+        return { positions, tangents, length, middle, samples };
     }
 
     buildTracks() {
-        // Track system deliberately preserved.
-        const centerY = 0.72;
-        const radius = 0.53;
-        const halfLength = 2.55;
+        const path = this.buildTrackPath();
+        const count = Math.round(path.length / LINK_PITCH);
+
+        // Each link: a shoe with a raised grouser bar and a centre guide horn.
+        const shoeGeometry = new THREE.BoxGeometry(TRACK_WIDTH, TRACK_THICKNESS * 0.6, LINK_PITCH * 0.92);
+        const grouserGeometry = new THREE.BoxGeometry(TRACK_WIDTH * 0.95, 0.03, 0.03);
+        grouserGeometry.translate(0, -TRACK_THICKNESS * 0.42, 0);
+        const hornGeometry = new THREE.BoxGeometry(0.05, 0.1, 0.07);
+        hornGeometry.translate(0, 0.08, 0);
 
         for (const side of [-1, 1]) {
-            const trackX = side * 1.92;
-            const wheels = [];
-            const links = [];
+            const shoes = new THREE.InstancedMesh(shoeGeometry, this.trackSteel, count);
+            const grousers = new THREE.InstancedMesh(grouserGeometry, this.trackSteel, count);
+            const horns = new THREE.InstancedMesh(hornGeometry, this.metal, count);
 
-            for (let i = 0; i < 5; i++) {
-                const wheel = new THREE.Group();
-                wheel.position.set(trackX, centerY, -2 + i);
-
-                this.cylinder(wheel, 0.43, 0.34, this.rubber);
-                this.cylinder(wheel, 0.32, 0.37, this.darkMetal, side * 0.02);
-                this.cylinder(wheel, 0.19, 0.4, this.metal, side * 0.035);
-                this.cylinder(wheel, 0.1, 0.43, this.lightGreen, side * 0.05);
-
-                for (let b = 0; b < 8; b++) {
-                    const a = b * Math.PI / 4;
-
-                    this.addMesh(
-                        wheel,
-                        new THREE.SphereGeometry(0.035, 8, 8),
-                        this.metal,
-                        side * 0.22,
-                        Math.cos(a) * 0.25,
-                        Math.sin(a) * 0.25
-                    );
-                }
-
-                this.hull.add(wheel);
-                wheels.push(wheel);
-            }
-
-            const sprockets = [];
-
-            for (const z of [-halfLength, halfLength]) {
-                const sprocket = new THREE.Group();
-                sprocket.position.set(trackX, centerY, z);
-
-                this.cylinder(sprocket, radius, 0.38, this.darkMetal);
-                this.cylinder(sprocket, 0.29, 0.42, this.metal, side * 0.03);
-
-                for (let i = 0; i < 16; i++) {
-                    const a = i * Math.PI / 8;
-
-                    this.box(
-                        sprocket, 0.15, 0.14, 0.16,
-                        this.metal, 0,
-                        Math.cos(a) * 0.49,
-                        Math.sin(a) * 0.49
-                    );
-                }
-
-                this.hull.add(sprocket);
-                sprockets.push(sprocket);
-            }
-
-            for (let i = 0; i < 72; i++) {
-                const link = new THREE.Group();
-
-                this.box(
-                    link, 0.76, 0.13, 0.19,
-                    i % 2 === 0 ? this.trackMaterial : this.darkMetal
-                );
-
-                this.box(link, 0.15, 0.14, 0.1, this.darkMetal, 0, -0.11, 0);
-
-                this.hull.add(link);
-                links.push(link);
+            for (const mesh of [shoes, grousers, horns]) {
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                mesh.frustumCulled = false;
+                this.hull.add(mesh);
             }
 
             const system = {
                 side,
-                trackX,
-                centerY,
-                radius,
-                halfLength,
-                wheels,
-                sprockets,
-                links,
+                x: side * TRACK_X,
+                path,
+                count,
+                meshes: [shoes, grousers, horns],
                 phase: 0
             };
 
@@ -433,283 +576,184 @@ export class Tank3D {
     }
 
     positionTrackLinks(system) {
-        const {
-            links,
-            phase,
-            centerY,
-            radius,
-            halfLength,
-            trackX
-        } = system;
+        const { path, count, meshes, x } = system;
+        const matrix = new THREE.Matrix4();
+        const quaternion = new THREE.Quaternion();
+        const position = new THREE.Vector3();
+        const scale = new THREE.Vector3(1, 1, 1);
+        const basis = new THREE.Matrix4();
+        const right = new THREE.Vector3();
+        const up = new THREE.Vector3();
+        const toPoint = new THREE.Vector3();
 
-        const straight = halfLength * 2;
-        const curve = Math.PI * radius;
-        const total = straight * 2 + curve * 2;
+        for (let i = 0; i < count; i++) {
+            const u = ((i / count + system.phase) % 1 + 1) % 1;
+            const index = Math.floor(u * path.samples) % path.samples;
 
-        for (let i = 0; i < links.length; i++) {
-            const rawDistance = i / links.length * total + phase;
-            const d = ((rawDistance % total) + total) % total;
+            const p = path.positions[index];
+            const t = path.tangents[index];
 
-            let y, z, dy, dz;
+            // Outward normal: perpendicular to the tangent, away from the
+            // middle of the loop. The horns point inward, shoes outward.
+            up.set(0, -t.z, t.y);
+            toPoint.copy(p).sub(path.middle);
+            if (up.dot(toPoint) < 0) up.negate();
 
-            if (d < straight) {
-                z = halfLength - d;
-                y = centerY + radius;
-                dy = 0;
-                dz = -1;
-            } else if (d < straight + curve) {
-                const a = (d - straight) / radius;
+            // Local Y points inward (towards the wheels).
+            const inward = up.clone().negate();
+            right.crossVectors(inward, t).normalize();
+            basis.makeBasis(right, inward, t);
+            quaternion.setFromRotationMatrix(basis);
 
-                y = centerY + radius * Math.cos(a);
-                z = -halfLength - radius * Math.sin(a);
+            position.set(x, p.y, p.z);
+            matrix.compose(position, quaternion, scale);
 
-                dy = -Math.sin(a);
-                dz = -Math.cos(a);
-            } else if (d < straight * 2 + curve) {
-                const v = d - straight - curve;
+            for (const mesh of meshes) mesh.setMatrixAt(i, matrix);
+        }
 
-                z = -halfLength + v;
-                y = centerY - radius;
+        for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true;
+    }
 
-                dy = 0;
-                dz = 1;
-            } else {
-                const a = (d - straight * 2 - curve) / radius;
+    // -----------------------------------------------------------------
+    // Turret
 
-                y = centerY - radius * Math.cos(a);
-                z = halfLength + radius * Math.sin(a);
+    buildTurret() {
+        // The turret ring sits forward of the hull's middle.
+        this.turret.position.set(0, HULL_ROOF_Y, 0.4);
+        this.hull.add(this.turret);
 
-                dy = Math.sin(a);
-                dz = Math.cos(a);
-            }
+        // Turret ring collar.
+        this.addMesh(this.turret, new THREE.CylinderGeometry(1.0, 1.04, 0.08, 48), this.paintDark, 0, 0.03, 0);
 
-            links[i].position.set(trackX, y, z);
-            links[i].rotation.x = Math.atan2(-dy, dz);
+        // Hemispherical cast dome: wide at the base, rounding over to a
+        // flatter roof, slightly longer than it is wide.
+        const profile = [
+            [0.0, 0.0],
+            [1.12, 0.0],
+            [1.17, 0.1],
+            [1.16, 0.22],
+            [1.1, 0.38],
+            [0.98, 0.54],
+            [0.8, 0.68],
+            [0.55, 0.78],
+            [0.25, 0.82],
+            [0.0, 0.83]
+        ].map(([r, y]) => new THREE.Vector2(r, y));
+
+        const domeGeometry = new THREE.LatheGeometry(profile, 56);
+        domeGeometry.scale(1.0, 1.0, 1.05);
+        domeGeometry.translate(0, 0.04, -0.02);
+        this.addMesh(this.turret, domeGeometry, this.castSteel);
+
+        // Casting seam around the dome.
+        const seam = this.addMesh(this.turret, new THREE.TorusGeometry(1.15, 0.012, 6, 64), this.paintDark, 0, 0.28, -0.02);
+        seam.rotation.x = Math.PI / 2;
+        seam.scale.set(1, 1.05, 1);
+
+        // Opening in the dome front where the mantlet sits.
+        this.box(this.turret, 0.7, 0.5, 0.2, this.paintDark, 0, 0.36, 1.02);
+
+        // Gunner's sight aperture (left) and coaxial MG port (right).
+        this.box(this.turret, 0.14, 0.12, 0.1, this.paintDark, 0.42, 0.5, 1.05);
+        this.box(this.turret, 0.1, 0.06, 0.02, this.glass, 0.42, 0.5, 1.1);
+        this.cylinderZ(this.turret, 0.035, 0.035, 0.22, this.darkMetal, -0.38, 0.33, 1.27, 10);
+
+        // Ventilator dome, front right of the turret roof.
+        const vent = this.addMesh(this.turret, new THREE.SphereGeometry(0.16, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), this.paint, -0.42, 0.72, 0.42);
+        vent.scale.set(1, 0.6, 1);
+
+        // Commander's cupola, rear left, with vision blocks and hatch.
+        const cupola = new THREE.Group();
+        cupola.position.set(0.42, 0.78, -0.22);
+        this.turret.add(cupola);
+        this.addMesh(cupola, new THREE.CylinderGeometry(0.37, 0.4, 0.2, 32), this.castSteel, 0, 0.08, 0);
+        for (let i = 0; i < 5; i++) {
+            const a = -0.9 + i * 0.45;
+            const block = this.box(cupola, 0.12, 0.08, 0.06, this.glass,
+                Math.sin(a) * 0.37, 0.1, Math.cos(a) * 0.37);
+            block.rotation.y = a;
+        }
+        this.addMesh(cupola, new THREE.CylinderGeometry(0.3, 0.3, 0.05, 28), this.paint, 0, 0.2, 0);
+        this.addMesh(cupola, new THREE.SphereGeometry(0.035, 8, 8), this.darkMetal, 0.1, 0.24, 0);
+        // TPK-1 commander's sight head.
+        this.box(cupola, 0.12, 0.12, 0.14, this.paintDark, -0.08, 0.27, 0.16);
+
+        // Loader's hatch, right, with the 12.7 mm DShK anti-aircraft mount.
+        const loader = new THREE.Group();
+        loader.position.set(-0.45, 0.76, -0.25);
+        this.turret.add(loader);
+        this.addMesh(loader, new THREE.CylinderGeometry(0.3, 0.32, 0.06, 28), this.paint, 0, 0.02, 0);
+        this.addMesh(loader, new THREE.TorusGeometry(0.34, 0.025, 6, 32), this.darkMetal, 0, 0.07, 0).rotation.x = Math.PI / 2;
+        const post = this.addMesh(loader, new THREE.CylinderGeometry(0.03, 0.03, 0.32, 10), this.darkMetal, 0.25, 0.22, 0.1);
+        post.rotation.z = 0.1;
+        const dshk = new THREE.Group();
+        dshk.position.set(0.25, 0.4, 0.12);
+        loader.add(dshk);
+        this.cylinderZ(dshk, 0.022, 0.03, 1.1, this.darkMetal, 0, 0, 0.55, 10);
+        this.box(dshk, 0.1, 0.12, 0.4, this.darkMetal, 0, 0, -0.05);
+        this.box(dshk, 0.12, 0.16, 0.18, this.paintDark, -0.1, -0.06, 0.0);
+        this.cylinderZ(dshk, 0.04, 0.04, 0.06, this.darkMetal, 0, 0, 0.95, 10);
+
+        // Hand rails around the turret sides.
+        for (const side of [-1, 1]) {
+            this.tube(this.turret, [
+                [side * 1.08, 0.42, 0.55],
+                [side * 1.15, 0.42, 0.2],
+                [side * 1.17, 0.4, -0.25],
+                [side * 1.12, 0.38, -0.7]
+            ], 0.016, this.darkMetal);
+        }
+
+        // Stowage boxes on the turret rear.
+        this.box(this.turret, 0.7, 0.28, 0.24, this.paint, 0, 0.28, -1.22);
+        this.box(this.turret, 0.72, 0.03, 0.26, this.paintDark, 0, 0.43, -1.22);
+
+        // Lifting hooks on the dome.
+        for (const [x, z] of [[0.75, 0.5], [-0.75, 0.5], [0, -0.95]]) {
+            const hook = this.addMesh(this.turret, new THREE.TorusGeometry(0.05, 0.015, 6, 12), this.darkMetal, x, 0.62, z);
+            hook.rotation.x = Math.PI / 2;
         }
     }
 
-    buildTurret() {
-        this.turret.position.set(0, 2.05, -0.05);
-        this.hull.add(this.turret);
+    // -----------------------------------------------------------------
+    // Gun
 
-        // Turret ring.
-        const ring = new THREE.Mesh(
-            new THREE.CylinderGeometry(1.18, 1.18, 0.22, 48),
-            this.darkGreen
-        );
-
-        ring.position.y = 0;
-        this.turret.add(ring);
-
-        // Rounded turret armor.
-        const body = this.addMesh(
-            this.turret,
-            new THREE.SphereGeometry(1.35, 48, 32),
-            this.green, 0, 0.35, 0
-        );
-
-        body.scale.set(1.05, 0.72, 1.2);
-
-        this.box(
-            this.turret, 1.35, 0.12, 1.45,
-            this.lightGreen, 0, 1.15, -0.05
-        );
-
-        // Mantlet.
-        const mantlet = this.addMesh(
-            this.turret,
-            new THREE.SphereGeometry(0.48, 32, 24),
-            this.darkGreen, 0, 0.43, 1.1
-        );
-
-        mantlet.scale.set(1.35, 0.85, 0.75);
-
-        this.gun.position.set(0, 0.43, 1.25);
+    buildGun() {
+        // Trunnions near the front of the turret ring.
+        this.gun.position.set(0, 0.36, 0.55);
         this.turret.add(this.gun);
 
-        this.barrelAssembly = new THREE.Group();
-        this.gun.add(this.barrelAssembly);
+        // Mantlet: a narrow rounded casting that elevates with the gun.
+        const mantletGeometry = new THREE.CylinderGeometry(0.32, 0.36, 0.62, 32);
+        mantletGeometry.rotateZ(Math.PI / 2);
+        const mantlet = this.addMesh(this.gun, mantletGeometry, this.castSteel, 0, 0, 0.5);
+        mantlet.scale.set(1, 0.92, 0.8);
 
-        const barrel = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.13, 0.13, 3.8, 32),
-            this.green
-        );
+        // The barrel slides back on firing, so it has its own group.
+        this.barrel = new THREE.Group();
+        this.gun.add(this.barrel);
 
-        barrel.rotation.x = Math.PI / 2;
-        barrel.position.z = 1.9;
-        barrel.castShadow = true;
-        barrel.receiveShadow = true;
-        this.barrelAssembly.add(barrel);
+        // D-10T barrel: tapered tube, about 4.25 m outside the mantlet,
+        // 5.35 m in all, which puts the muzzle 9 m from the hull's rear.
+        const start = 0.75;
+        const muzzle = 5.0;
+        const length = muzzle - start;
 
-        // Barrel reinforcing collars.
-        for (const z of [0.55, 1.0, 3.55]) {
-            const collar = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.155, 0.155, 0.12, 32),
-                this.darkMetal
-            );
+        this.cylinderZ(this.barrel, 0.072, 0.098, length, this.paint,
+            0, 0, start + length / 2, 28);
 
-            collar.rotation.x = Math.PI / 2;
-            collar.position.z = z;
-            this.barrelAssembly.add(collar);
-        }
+        // Thicker section where the barrel leaves the mantlet.
+        this.cylinderZ(this.barrel, 0.11, 0.12, 0.45, this.castSteel, 0, 0, start + 0.12, 28);
 
-        // Muzzle brake.
-        const muzzleBrake = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.19, 0.19, 0.42, 32),
-            this.darkMetal
-        );
+        // Counterweight band near the muzzle, and the muzzle face.
+        this.cylinderZ(this.barrel, 0.088, 0.088, 0.26, this.paint, 0, 0, muzzle - 0.22, 24);
+        this.cylinderZ(this.barrel, 0.074, 0.074, 0.04, this.paintDark, 0, 0, muzzle - 0.01, 24);
 
-        muzzleBrake.rotation.x = Math.PI / 2;
-        muzzleBrake.position.z = 3.95;
-        this.barrelAssembly.add(muzzleBrake);
+        // Bore, so the muzzle looks hollow from the front.
+        const bore = this.cylinderZ(this.barrel, 0.05, 0.05, 0.05, this.rubber, 0, 0, muzzle + 0.005, 20);
+        bore.castShadow = false;
 
-        // Turret hatches.
-        for (const side of [-1, 1]) {
-            const hatch = this.addMesh(
-                this.turret,
-                new THREE.CylinderGeometry(0.36, 0.36, 0.1, 32),
-                this.darkGreen,
-                side * 0.66, 0.92, -0.38
-            );
-
-            const hatchTop = this.addMesh(
-                this.turret,
-                new THREE.CylinderGeometry(0.29, 0.29, 0.07, 32),
-                this.lightGreen,
-                side * 0.66, 1.0, -0.38
-            );
-
-            this.box(
-                this.turret, 0.08, 0.09, 0.22,
-                this.darkMetal, side * 0.66, 1.08, -0.38
-            );
-
-            // Hatch hinges.
-            for (let i = 0; i < 2; i++) {
-                this.box(
-                    this.turret, 0.1, 0.06, 0.08,
-                    this.metal,
-                    side * 0.66 + (i === 0 ? -0.2 : 0.2),
-                    1.04, -0.38
-                );
-            }
-        }
-
-        // Commander's cupola.
-        this.addMesh(
-            this.turret,
-            new THREE.CylinderGeometry(0.38, 0.42, 0.2, 32),
-            this.darkGreen,
-            -0.72, 0.9, -0.25
-        );
-
-        this.addMesh(
-            this.turret,
-            new THREE.CylinderGeometry(0.3, 0.3, 0.12, 32),
-            this.lightGreen,
-            -0.72, 1.05, -0.25
-        );
-
-        // Cupola vision blocks.
-        for (let i = 0; i < 6; i++) {
-            const angle = i * Math.PI / 3;
-
-            const vision = this.box(
-                this.turret, 0.13, 0.09, 0.08,
-                this.darkMetal,
-                -0.72 + Math.cos(angle) * 0.32,
-                1.05,
-                -0.25 + Math.sin(angle) * 0.32
-            );
-
-            vision.rotation.y = -angle;
-        }
-
-        // Searchlight beside the gun.
-        const searchlight = this.addMesh(
-            this.turret,
-            new THREE.CylinderGeometry(0.17, 0.17, 0.2, 24),
-            this.darkMetal,
-            0.62, 0.55, 1.0
-        );
-
-        searchlight.rotation.x = Math.PI / 2;
-
-        this.addMesh(
-            this.turret,
-            new THREE.CircleGeometry(0.13, 24),
-            new THREE.MeshStandardMaterial({
-                color: 0xc9c6a2,
-                emissive: 0x28251a,
-                roughness: 0.3
-            }),
-            0.62, 0.55, 1.11
-        );
-
-        // Rear canvas storage roll.
-        for (let i = 0; i < 6; i++) {
-            const bag = this.addMesh(
-                this.turret,
-                new THREE.SphereGeometry(0.3, 16, 12),
-                i % 2 === 0 ? this.canvas : this.canvasDark,
-                -0.95 + i * 0.38,
-                0.68,
-                -1.05
-            );
-
-            bag.scale.set(0.72, 1.0, 1.15);
-        }
-
-        // Canvas straps.
-        for (let i = 0; i < 5; i++) {
-            this.box(
-                this.turret, 0.055, 0.5, 0.06,
-                this.darkMetal,
-                -0.85 + i * 0.42,
-                0.69,
-                -1.34
-            );
-        }
-
-        // Antenna and base.
-        this.cylinder(
-            this.turret, 0.09, 0.13,
-            this.darkMetal, 0.95, 0.72, -0.65
-        );
-
-        const antenna = this.addMesh(
-            this.turret,
-            new THREE.CylinderGeometry(0.012, 0.02, 2.3, 8),
-            this.darkMetal,
-            0.95, 1.9, -0.65
-        );
-
-        antenna.rotation.z = -0.08;
-
-        // Small turret lifting hooks.
-        for (const side of [-1, 1]) {
-            for (const z of [-0.75, 0.55]) {
-                this.addMesh(
-                    this.turret,
-                    new THREE.TorusGeometry(0.1, 0.025, 8, 16),
-                    this.darkMetal,
-                    side * 1.05, 0.55, z
-                );
-            }
-        }
-
-        // Turret side equipment boxes.
-        for (const side of [-1, 1]) {
-            this.box(
-                this.turret, 0.25, 0.25, 0.42,
-                this.darkGreen, side * 1.15, 0.15, -0.25
-            );
-
-            this.box(
-                this.turret, 0.28, 0.06, 0.45,
-                this.lightGreen, side * 1.15, 0.3, -0.25
-            );
-        }
+        this.muzzleZ = muzzle;
     }
 
     buildMuzzleFlash() {
@@ -722,22 +766,30 @@ export class Tank3D {
             opacity: 0.95
         });
 
-        const flash = new THREE.Mesh(
-            new THREE.SphereGeometry(0.35, 16, 12),
-            material
-        );
-
-        flash.scale.set(0.8, 0.8, 1.8);
+        const flash = new THREE.Mesh(new THREE.SphereGeometry(0.35, 16, 12), material);
+        flash.scale.set(0.9, 0.9, 2.0);
+        flash.position.z = 0.35;
         this.muzzleFlash.add(flash);
 
-        this.muzzleFlash.position.set(0, 0, 4.2);
+        // Side jets.
+        for (const side of [-1, 1]) {
+            const jet = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), material);
+            jet.scale.set(2.2, 0.6, 0.6);
+            jet.position.set(side * 0.3, 0, 0.05);
+            this.muzzleFlash.add(jet);
+        }
+
+        this.muzzleFlash.position.set(0, 0, this.muzzleZ + 0.02);
         this.muzzleFlash.visible = false;
 
-        this.flashLight = new THREE.PointLight(0xff8a22, 0, 12);
+        this.flashLight = new THREE.PointLight(0xff8a22, 0, 14);
         this.muzzleFlash.add(this.flashLight);
 
         this.flashTime = 0;
     }
+
+    // -----------------------------------------------------------------
+    // Public API
 
     setPosition(x, z) {
         this.hull.position.x = x;
@@ -755,9 +807,9 @@ export class Tank3D {
     }
 
     getMuzzlePosition() {
-        const position = new THREE.Vector3();
-        this.muzzleFlash.getWorldPosition(position);
-        return position;
+        const position = new THREE.Vector3(0, 0, this.muzzleZ);
+        this.gun.updateWorldMatrix(true, false);
+        return position.applyMatrix4(this.gun.matrixWorld);
     }
 
     getShotDirection() {
@@ -765,37 +817,41 @@ export class Tank3D {
         const quaternion = new THREE.Quaternion();
 
         this.gun.getWorldQuaternion(quaternion);
-        direction.applyQuaternion(quaternion).normalize();
-
-        return direction;
+        return direction.applyQuaternion(quaternion).normalize();
     }
 
     fireEffect() {
         this.muzzleFlash.visible = true;
-        this.flashLight.intensity = 8;
-        this.flashTime = 0.12;
+        this.flashLight.intensity = 10;
+        this.flashTime = 0.1;
+        this.recoil = 1; // the barrel slides back in its cradle
     }
 
     update(deltaTime) {
+        const distance = this.speed * deltaTime;
+
         for (const system of this.trackSystems) {
-            const straight = system.halfLength * 2;
-            const curve = Math.PI * system.radius;
-            const total = straight * 2 + curve * 2;
-
-            system.phase = (
-                (system.phase - this.speed * deltaTime) % total + total
-            ) % total;
-
+            // Moving forward, the bottom run travels backward in hull space,
+            // which is forward along the path as it was built.
+            system.phase = (system.phase + distance / system.path.length) % 1;
             this.positionTrackLinks(system);
-
-            for (const wheel of system.wheels) {
-                wheel.rotation.x += this.speed * deltaTime / 0.43;
-            }
-
-            for (const sprocket of system.sprockets) {
-                sprocket.rotation.x += this.speed * deltaTime / 0.53;
-            }
         }
+
+        for (const wheel of this.wheels) {
+            wheel.rotation.x += distance / WHEEL_RADIUS;
+        }
+        for (const sprocket of this.sprockets) {
+            sprocket.rotation.x += distance / SPROCKET.r;
+        }
+        for (const idler of this.idlers) {
+            idler.rotation.x += distance / IDLER.r;
+        }
+
+        // Barrel recoil: straight back, then a slower return.
+        if (this.recoil > 0) {
+            this.recoil = Math.max(0, this.recoil - deltaTime * 1.4);
+        }
+        this.barrel.position.z = -0.3 * Math.pow(this.recoil || 0, 1.5);
 
         if (this.flashTime > 0) {
             this.flashTime -= deltaTime;
