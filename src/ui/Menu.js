@@ -6,7 +6,7 @@ export const HOW_TO_WIN = [
     "Both teams start with 600 points. A team loses 1 point every 2 seconds for each capture point the other team holds, and twice as fast if the other team holds all three.",
     "Every tank a team loses costs it 40 points.",
     "A team loses when its points reach 0 or all its tanks are destroyed.",
-    "You have one tank. If it is destroyed, you go back to the menu."
+    "You have one tank. If it is destroyed, the kill cam replays the shot that got you, then you can watch your team or go back to the menu."
 ];
 
 export const TIPS = [

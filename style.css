@@ -782,3 +782,168 @@ canvas {
 .tutorial-text { font-size: 15px; line-height: 1.45; }
 .tutorial-hint { margin-top: 6px; font-size: 13px; color: #a9ad97; }
 .tutorial-hint:empty { display: none; }
+
+/* ------------------------------------------------------------------ */
+/* Kill camera */
+
+.killcam {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 60;
+    font-family: Arial, sans-serif;
+    color: #fff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.killcam-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 9vh;
+    background: #000;
+}
+
+.killcam-bar.top { top: 0; }
+.killcam-bar.bottom { bottom: 0; }
+
+.killcam-head {
+    position: absolute;
+    top: calc(9vh + 18px);
+    left: 0;
+    right: 0;
+    text-align: center;
+}
+
+.killcam-label {
+    display: inline-block;
+    padding: 3px 10px;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 3px;
+    background: #b3261e;
+    text-shadow: none;
+}
+
+.killcam-killer {
+    margin-top: 8px;
+    font-size: 24px;
+    font-weight: bold;
+}
+
+.killcam-killer .team-0 { color: #7fb8ff; }
+.killcam-killer .team-1 { color: #ff7f6e; }
+
+.killcam-facts {
+    margin-top: 4px;
+    font-size: 14px;
+    color: #d8d2c4;
+}
+
+.killcam-slow {
+    position: absolute;
+    top: calc(9vh + 18px);
+    right: 28px;
+    font-size: 13px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    color: #ffd166;
+}
+
+.killcam-flash {
+    position: absolute;
+    inset: 0;
+    background: #fff;
+    opacity: 0;
+    transition: opacity 0.35s ease-out;
+}
+
+.killcam-flash.on {
+    opacity: 0.55;
+    transition: none;
+}
+
+.killcam-card {
+    position: absolute;
+    left: 50%;
+    bottom: calc(9vh + 24px);
+    transform: translateX(-50%);
+    min-width: 300px;
+    padding: 12px 18px;
+    background: rgba(12, 12, 12, 0.78);
+    border-left: 4px solid #e0533f;
+    text-align: left;
+}
+
+.killcam-card-title {
+    font-size: 20px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    margin-bottom: 6px;
+}
+
+.killcam-line { font-size: 14px; color: #ece6d8; }
+.killcam-event { font-size: 13px; margin-top: 3px; color: #ffb35c; }
+.killcam-event.destroyed,
+.killcam-event.knocked-out { color: #ff6b57; font-weight: bold; }
+
+.killcam-hint {
+    position: absolute;
+    bottom: calc(9vh / 2 - 8px);
+    right: 28px;
+    font-size: 13px;
+    color: #bdb6a8;
+}
+
+.killcam .hidden { display: none; }
+
+/* Spectating */
+
+.spectate {
+    position: fixed;
+    top: 64px;
+    left: 0;
+    right: 0;
+    z-index: 55;
+    pointer-events: none;
+    text-align: center;
+    font-family: Arial, sans-serif;
+    color: #fff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.spectate-label {
+    display: inline-block;
+    padding: 2px 10px;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 3px;
+    background: rgba(0, 0, 0, 0.55);
+    text-shadow: none;
+}
+
+.spectate-name {
+    margin-top: 6px;
+    font-size: 22px;
+    font-weight: bold;
+}
+
+.spectate-name.team-0 { color: #7fb8ff; }
+.spectate-name.team-1 { color: #ff7f6e; }
+
+.spectate-info {
+    font-size: 14px;
+    color: #e2dccf;
+}
+
+.spectate-hint {
+    position: fixed;
+    bottom: 22px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 6px 14px;
+    white-space: nowrap;
+    font-size: 14px;
+    background: rgba(0, 0, 0, 0.5);
+    text-shadow: none;
+}

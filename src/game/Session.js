@@ -6,6 +6,8 @@ import { Hud } from "../ui/Hud.js";
 import { CombatFeed } from "../ui/CombatFeed.js";
 import { ObjectiveHud } from "../ui/ObjectiveHud.js";
 import { Minimap } from "../ui/Minimap.js";
+import { KillCam } from "./KillCam.js";
+import { Spectator } from "./Spectator.js";
 import { SPAWNS } from "../world/layout.js";
 
 // One battle from start to finish: builds the match, the player's tank,
@@ -107,14 +109,26 @@ export class Session {
                 this.stats.hits++;
                 if (report.outcome === "penetration") this.stats.penetrations++;
             }
-            if (target === player) feed.showIncoming(report, attacker ? attacker.name : "Something");
+            if (target === player) {
+                // Shots into the wreck don't count; the fatal hit is kept
+                // for the kill camera.
+                if (report.destroyed) this.fatalIncoming = { report, attacker };
+                if (this.deathTime === undefined) {
+                    feed.showIncoming(report, attacker ? attacker.name : "Something");
+                    this.lastIncoming = { report, attacker };
+                }
+            }
         });
         match.on("destroyed", (vehicle, attacker, cause) => {
             feed.kill(attacker, vehicle, cause, attacker === player || vehicle === player);
             if (attacker === player && vehicle.team !== player.team) this.stats.kills++;
             if (vehicle === player) {
-                feed.showBanner("Your tank was destroyed", 5, "bad");
-                this.deathTimer = 4.5;
+                feed.showBanner("Your tank was destroyed", 2, "bad");
+                this.killedBy = attacker || null;
+                this.deathTime = this.match.time;
+                this.deathCause = cause;
+                // A moment to see it happen, then the kill camera.
+                this.deathTimer = 1.2;
             }
         });
         match.on("pointCaptured", (point, team) => {
@@ -171,23 +185,101 @@ export class Session {
             return;
         }
 
-        controller.rig.update(dt);
-        controller.updateAim();
-        controller.draw();
+        const watching = !this.paused || !!this.options.net;
+        if (this.killCam) {
+            this.killCam.update(dt, !this.paused);
+            if (this.killCam.done) {
+                this.killCam.dispose();
+                this.killCam = null;
+                // If the battle ended meanwhile, go straight to the result.
+                if (this.result) {
+                    this.end(this.result);
+                    return;
+                }
+                this.startSpectating();
+            }
+        } else if (this.spectator) {
+            if (watching) this.spectator.update(dt, !this.paused);
+            if (this.spectator.leave) {
+                this.spectator.leave = false;
+                if (!this.result) this.end(this.deathResult());
+                return;
+            }
+        } else {
+            controller.rig.update(dt);
+            controller.updateAim();
+            controller.draw();
+        }
+        const viewed = this.spectator?.viewed;
+        const view = viewed && viewed.team === this.player.team ? viewed : this.player;
         this.feed.update(dt);
-        this.objectiveHud.update(this.player);
-        this.minimap.update(dt, this.player, this.match.vehicles);
+        this.objectiveHud.update(view);
+        this.minimap.update(dt, view, this.match.vehicles);
 
         if (this.deathTimer > 0) {
             this.deathTimer -= dt;
-            if (this.deathTimer <= 0 && !this.result) {
-                this.end({ outcome: "destroyed", reason: this.player.destroyCause ? `Cause: ${this.player.destroyCause}` : "" });
-            }
+            if (this.deathTimer <= 0) this.startKillCam();
         }
         if (this.finishTimer > 0) {
-            this.finishTimer -= dt;
+            // Let the kill camera finish first: losing your last tank ends
+            // the battle at once, but you still get to see the shot.
+            const replaying = this.deathTimer > 0 || this.killCam;
+            this.finishTimer = Math.max(replaying ? 0.01 : 0, this.finishTimer - dt);
             if (this.finishTimer <= 0) this.end(this.result);
         }
+    }
+
+    // The fatal shell's flight, if it can be found.
+    findFatalShell() {
+        const killer = this.killedBy;
+        if (!killer) return null;
+        const match = this.match;
+        const mine = entry => entry.owner === killer &&
+            (entry.endVehicle === this.player || entry.path[entry.path.length - 1].distanceTo(this.player.centre) < 8);
+        // The last shell from the killer to reach us by the time we died
+        // (a little later on a client, whose shells land after the host's).
+        let found = null;
+        for (const entry of match.recentShells) {
+            if (entry.endedAt > this.deathTime + 1 || this.deathTime - entry.endedAt > 20) continue;
+            if (!mine(entry)) continue;
+            if (!found || Math.abs(entry.endedAt - this.deathTime) < Math.abs(found.endedAt - this.deathTime)) found = entry;
+        }
+        if (found) return found;
+        // Still in the air on this computer (multiplayer delay).
+        const flying = match.shells.filter(e => e.owner === killer).pop();
+        if (flying && flying.path.length > 1) {
+            return { owner: killer, shell: flying.shell, path: flying.path.slice(), times: flying.times.slice() };
+        }
+        return null;
+    }
+
+    startKillCam() {
+        this.hud.setVisible(false);
+        this.feed.banner.classList.add("hidden");
+        this.feed.bannerTimer = 0;
+        const status = document.getElementById("vehicle-status");
+        if (status) status.style.display = "none";
+        this.player.hull.visible = true;
+        const last = this.fatalIncoming || this.lastIncoming;
+        const incoming = last && last.attacker === this.killedBy ? last.report : null;
+        this.killCam = new KillCam(this.match, this.world.camera, this.input, {
+            victim: this.player,
+            killer: this.killedBy,
+            flight: this.findFatalShell(),
+            report: incoming,
+            cause: this.deathCause
+        });
+    }
+
+    startSpectating() {
+        this.spectator = new Spectator(this.match, this.world.camera, this.input, {
+            player: this.player,
+            leaveLabel: this.options.net ? "back to lobby" : "back to menu"
+        });
+    }
+
+    deathResult() {
+        return { outcome: "destroyed", reason: this.player.destroyCause ? `Cause: ${this.player.destroyCause}` : "" };
     }
 
     end(result) {
@@ -209,18 +301,24 @@ export class Session {
 
     setPaused(paused) {
         this.paused = paused;
-        this.hud.setVisible(!paused);
+        this.hud.setVisible(!paused && this.player.alive);
         this.objectiveHud.setVisible(!paused);
     }
 
     // Host keeps the battle running after leaving it: nothing on screen.
     hideScreen() {
+        this.killCam?.dispose();
+        this.spectator?.dispose();
+        this.killCam = this.spectator = null;
         this.hud.setVisible(false);
         this.objectiveHud.setVisible(false);
         for (const e of [this.feed.root, this.feed.incoming, this.feed.kills, this.feed.banner]) e.style.display = "none";
     }
 
     dispose() {
+        this.killCam?.dispose();
+        this.spectator?.dispose();
+        this.killCam = this.spectator = null;
         this.options.net?.detach();
         this.controller.dispose();
         this.hud.dispose();
@@ -229,6 +327,9 @@ export class Session {
         this.objectives.dispose();
         this.match.dispose();
         const status = document.getElementById("vehicle-status");
-        if (status) status.innerHTML = "";
+        if (status) {
+            status.innerHTML = "";
+            status.style.display = "";
+        }
     }
 }

@@ -22,6 +22,8 @@ export class Match {
         this.frameStamp = 0;
         this.time = 0;
         this.listeners = {};
+        // Recently finished shell flights, kept for the kill camera.
+        this.recentShells = [];
         this.random = options.random || Math.random;
         // In a multiplayer game only the host decides what a shell does to
         // a tank. Everyone else flies shells for show and waits for the
@@ -136,7 +138,12 @@ export class Match {
             age: 0,
             travel: 0,
             ricochets: 0,
-            ignore: owner
+            ignore: owner,
+            // Flight path for the kill camera: positions and their times.
+            path: [start.clone()],
+            times: [0],
+            firedAt: this.time,
+            endVehicle: null
         };
         this.shells.push(entry);
         this.emit("fired", owner, shell, start, direction);
@@ -145,6 +152,11 @@ export class Match {
 
     removeShell(index) {
         const entry = this.shells[index];
+        this.recentShells.push({
+            owner: entry.owner, shell: entry.shell, path: entry.path, times: entry.times,
+            firedAt: entry.firedAt, endedAt: this.time, endVehicle: entry.endVehicle
+        });
+        if (this.recentShells.length > 40) this.recentShells.shift();
         this.scene.remove(entry.mesh);
         this.scene.remove(entry.trail);
         entry.mesh.material.dispose();
@@ -172,6 +184,10 @@ export class Match {
 
             const outcome = this.traceShell(entry, start, end, velocityBefore);
             entry.travel += length;
+            if (entry.path.length < 600) {
+                entry.path.push(entry.mesh.position.clone());
+                entry.times.push(entry.age);
+            }
 
             if (outcome === "gone" || entry.age >= SHELL_LIFETIME) this.removeShell(i);
         }
@@ -203,7 +219,11 @@ export class Match {
         const objectT = objectHit ? objectHit.t : Infinity;
 
         if (best && best.t <= objectT && best.t <= groundT) {
-            if (!this.authoritative) return "gone";
+            entry.endVehicle = best.vehicle;
+            if (!this.authoritative) {
+                entry.mesh.position.copy(start).lerp(end, best.t);
+                return "gone";
+            }
             const result = resolveShellHit(best.vehicle, entry.shell, velocity, start, end, this.random);
             if (result) return this.onTankHit(entry, best.vehicle, result, start, velocity);
         }
@@ -211,12 +231,14 @@ export class Match {
         if (objectT <= groundT && objectHit) {
             const point = start.clone().lerp(end, objectT);
             this.onWorldHit(entry, point, this.colliderNormal(objectHit.collider, point, direction), direction, "object");
+            entry.mesh.position.copy(point);
             return "gone";
         }
 
         if (groundT < Infinity) {
             const point = ground.point;
             this.onWorldHit(entry, point, this.groundNormal(point.x, point.z), direction, "ground");
+            entry.mesh.position.copy(point);
             return "gone";
         }
 
@@ -341,6 +363,7 @@ export class Match {
         }
 
         if (result.passThrough) return "flying";
+        entry.mesh.position.copy(result.point);
         return "gone";
     }
 
