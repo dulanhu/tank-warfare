@@ -344,7 +344,7 @@ function updateCamera(deltaTime) {
 
     const hullYaw = player.hull.rotation.y;
 
-    const desiredYaw = mouseX * CAMERA_YAW_RANGE;
+    const desiredYaw = -mouseX * CAMERA_YAW_RANGE;
     const desiredPitch = THREE.MathUtils.clamp(
         0.30 - mouseY * CAMERA_PITCH_RANGE,
         0.08,
