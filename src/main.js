@@ -40,8 +40,6 @@ const CAMERA_PITCH_RANGE = 0.65;
 
 const clock = new THREE.Clock();
 const raycaster = new THREE.Raycaster();
-
-// Aim from the CENTER of the screen.
 const mouse = new THREE.Vector2(0, 0);
 
 const shells = [];
@@ -67,36 +65,32 @@ const ui = document.createElement("div");
 
 ui.innerHTML = `
 <style>
-#gun-reticle {
+#center-crosshair {
     position: fixed;
     left: 50%;
     top: 50%;
-    width: 38px;
-    height: 38px;
-    border: 2px solid #8cff91;
-    border-radius: 50%;
+    width: 18px;
+    height: 18px;
     transform: translate(-50%, -50%);
     pointer-events: none;
-    z-index: 100;
-    box-shadow: 0 0 5px rgba(0,0,0,.8);
+    z-index: 101;
 }
-#gun-reticle:before,
-#gun-reticle:after {
+#center-crosshair:before,
+#center-crosshair:after {
     content: "";
     position: absolute;
-    background: #8cff91;
+    background: white;
+    box-shadow: 0 0 3px black;
 }
-#gun-reticle:before {
+#center-crosshair:before {
     width: 2px;
-    height: 8px;
-    left: 16px;
-    top: -10px;
+    height: 18px;
+    left: 8px;
 }
-#gun-reticle:after {
-    width: 8px;
+#center-crosshair:after {
+    width: 18px;
     height: 2px;
-    top: 16px;
-    left: -10px;
+    top: 8px;
 }
 #reload-container {
     position: fixed;
@@ -133,7 +127,7 @@ ui.innerHTML = `
 }
 </style>
 
-<div id="gun-reticle"></div>
+<div id="center-crosshair"></div>
 
 <div id="reload-container">
     <div id="reload-ring"></div>
@@ -147,7 +141,6 @@ ui.innerHTML = `
 
 document.body.appendChild(ui);
 
-const gunReticle = document.getElementById("gun-reticle");
 const reloadRing = document.getElementById("reload-ring");
 const reloadLabel = document.getElementById("reload-label");
 
@@ -166,13 +159,13 @@ window.addEventListener("blur", () => {
     keys = {};
 });
 
-// Mouse controls camera direction.
+// Mouse
 document.addEventListener("mousemove", e => {
     mouseX = (e.clientX / window.innerWidth) * 2 - 1;
     mouseY = -(e.clientY / window.innerHeight) * 2 + 1;
 });
 
-// Terrain aiming: always aim through screen center.
+// Aim through the center of the screen.
 function getMouseWorldPosition() {
     raycaster.setFromCamera(mouse, camera);
 
@@ -229,7 +222,7 @@ function getMouseWorldPosition() {
     return ray.origin.clone().addScaledVector(ray.direction, 200);
 }
 
-// Aim turret and cannon at the center-screen target.
+// Turret and cannon aiming
 function updateMouseAim() {
     const target = getMouseWorldPosition();
 
@@ -306,19 +299,18 @@ function updateTurret(deltaTime) {
     player.setGunElevation(gunElevation);
 }
 
-// Camera follows the mouse direction.
-// The center of the screen is now the aiming direction.
+// Camera
 function updateCamera(deltaTime) {
     const tankPosition = new THREE.Vector3();
     player.hull.getWorldPosition(tankPosition);
 
     const hullYaw = player.hull.rotation.y;
 
-    const desiredYaw = -mouseX * CAMERA_YAW_RANGE;
+    const desiredYaw = mouseX * CAMERA_YAW_RANGE;
 
     const desiredPitch = THREE.MathUtils.clamp(
         CAMERA_BASE_PITCH - mouseY * CAMERA_PITCH_RANGE,
-        0.08,
+        -0.20,
         0.85
     );
 
@@ -346,49 +338,21 @@ function updateCamera(deltaTime) {
 
     camera.position.lerp(desiredPosition, smoothing);
 
-    // Look forward along the camera's aiming direction,
-    // instead of looking back at the tank.
+    // Look toward the terrain and aiming direction.
     const aimDirection = new THREE.Vector3(
         Math.sin(cameraYaw) * Math.cos(cameraPitch),
-        Math.sin(cameraPitch),
+        -Math.sin(cameraPitch),
         Math.cos(cameraYaw) * Math.cos(cameraPitch)
     );
 
     const lookTarget = tankPosition.clone()
         .addScaledVector(aimDirection, 200);
 
+    lookTarget.y += 1.7;
+
     camera.up.set(0, 1, 0);
     camera.lookAt(lookTarget);
     camera.updateMatrixWorld();
-}
-
-// Green reticle shows where the barrel is actually pointing.
-function updateGunReticle() {
-    const muzzle = player.getMuzzlePosition();
-    const direction = player.getShotDirection();
-
-    const aimPoint = muzzle.clone()
-        .addScaledVector(direction, 200);
-
-    aimPoint.project(camera);
-
-    if (
-        aimPoint.z < -1 ||
-        aimPoint.z > 1 ||
-        !Number.isFinite(aimPoint.x) ||
-        !Number.isFinite(aimPoint.y)
-    ) {
-        gunReticle.style.display = "none";
-        return;
-    }
-
-    gunReticle.style.display = "block";
-
-    gunReticle.style.left =
-        ((aimPoint.x + 1) * 0.5 * window.innerWidth) + "px";
-
-    gunReticle.style.top =
-        ((1 - aimPoint.y) * 0.5 * window.innerHeight) + "px";
 }
 
 // Shooting
@@ -567,7 +531,6 @@ function animate() {
 
     camera.updateMatrixWorld();
 
-    updateGunReticle();
     updateShells(deltaTime);
     updateEffects(deltaTime);
     updateHUD();
