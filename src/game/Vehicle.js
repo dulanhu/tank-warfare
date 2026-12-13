@@ -359,9 +359,16 @@ export class Vehicle {
             else drive.speed *= 1 - Math.min(1, blocked * 3 * dt);
         }
 
-        const limit = this.world.mapLimit;
-        hull.position.x = THREE.MathUtils.clamp(hull.position.x, -limit, limit);
-        hull.position.z = THREE.MathUtils.clamp(hull.position.z, -limit, limit);
+        // The edge of the battle area stops the tank like a wall.
+        const area = this.world.playArea;
+        const edge = 4;
+        const cx = THREE.MathUtils.clamp(hull.position.x, area.minX + edge, area.maxX - edge);
+        const cz = THREE.MathUtils.clamp(hull.position.z, area.minZ + edge, area.maxZ - edge);
+        if (cx !== hull.position.x || cz !== hull.position.z) {
+            hull.position.x = cx;
+            hull.position.z = cz;
+            drive.speed *= 1 - Math.min(1, 4 * dt);
+        }
 
         this.tank.speed = Math.abs(drive.speed) > 0.1 ? drive.speed : steer * turnRate * 2;
         this.updateTilt(forward, dt);

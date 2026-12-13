@@ -84,6 +84,11 @@ export class Session {
 
         // Screen.
         this.hud = new Hud();
+        this.edgeWarning = document.createElement("div");
+        this.edgeWarning.className = "edge-warning";
+        this.edgeWarning.textContent = "Edge of the battle area";
+        this.edgeWarning.style.display = "none";
+        document.body.appendChild(this.edgeWarning);
         this.feed = new CombatFeed();
         this.objectiveHud = new ObjectiveHud(this.objectives, this.world.camera);
         this.minimap = new Minimap(this.world, this.objectives);
@@ -229,6 +234,7 @@ export class Session {
         this.feed.update(dt);
         this.objectiveHud.update(view);
         this.minimap.update(dt, view, this.match.vehicles);
+        this.updateEdgeWarning();
 
         if (this.deathTimer > 0) {
             this.deathTimer -= dt;
@@ -319,8 +325,21 @@ export class Session {
         this.objectiveHud.setVisible(!paused);
     }
 
+    updateEdgeWarning() {
+        const p = this.player;
+        const area = this.world.playArea;
+        let near = false;
+        if (p.alive && !this.killCam && !this.spectator && area && !this.paused) {
+            const { x, z } = p.hull.position;
+            const d = Math.min(x - area.minX, area.maxX - x, z - area.minZ, area.maxZ - z);
+            near = d < 30;
+        }
+        this.edgeWarning.style.display = near ? "" : "none";
+    }
+
     // Host keeps the battle running after leaving it: nothing on screen.
     hideScreen() {
+        this.edgeWarning.style.display = "none";
         this.killCam?.dispose();
         this.spectator?.dispose();
         this.killCam = this.spectator = null;
@@ -330,6 +349,7 @@ export class Session {
     }
 
     dispose() {
+        this.edgeWarning.remove();
         this.killCam?.dispose();
         this.spectator?.dispose();
         this.killCam = this.spectator = null;

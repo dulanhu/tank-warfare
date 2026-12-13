@@ -2,10 +2,14 @@
 // world builder and the match rules. Our own layout, not any game's map.
 
 export const VILLAGE = { x: 70, z: 165, radius: 115 };
-export const HAMLET = { x: -430, z: -170, radius: 55 };
+export const HAMLET = { x: -330, z: -215, radius: 55 };
 export const RUINS = { x: 330, z: 150, radius: 55 };
 export const FARM = { x: -210, z: 135, radius: 55 };
 export const OASIS = { x: 150, z: 300 };
+export const CAMP = { x: 330, z: -170, radius: 40 };
+
+// The battle area: one kilometre square. Tanks can't leave it.
+export const PLAY_AREA = { minX: -450, maxX: 550, minZ: -350, maxZ: 650 };
 
 // Capture points, west to east.
 export const OBJECTIVES = [

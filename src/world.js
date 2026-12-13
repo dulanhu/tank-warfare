@@ -1,10 +1,11 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
 import { DesertTerrain, TERRAIN_SIZE } from "./world/DesertTerrain.js";
-import { VILLAGE, HAMLET, RUINS, OASIS, OBJECTIVES, SPAWNS } from "./world/layout.js";
+import { VILLAGE, HAMLET, RUINS, OASIS, OBJECTIVES, SPAWNS, PLAY_AREA } from "./world/layout.js";
 import { Battlefield } from "./world/Battlefield.js";
 import { GeometryBatch, place } from "./world/GeometryBatch.js";
 import { BuildingKit } from "./world/buildings.js";
 import { Vegetation } from "./world/vegetation.js";
+import { Crushables } from "./world/Crushables.js";
 import { makeRandom, makeNoise } from "./world/noise.js";
 import { makeCircle } from "./systems/Collision.js";
 
@@ -44,8 +45,10 @@ export class World {
         // Solid objects that tanks and shells can hit.
         this.colliders = [];
 
-        // Tanks cannot drive past this distance from the centre.
+        // Scenery is placed out to this distance from the centre.
         this.mapLimit = 950;
+        // Tanks cannot leave the battle area.
+        this.playArea = PLAY_AREA;
 
         // The shadow-casting light follows this point (the player).
         this.followTarget = null;
@@ -62,6 +65,9 @@ export class World {
         this.addSettlements();
         this.addBattlefield();
         this.addTelegraphLine();
+        this.addBoundary();
+        this.crushables = new Crushables(this);
+        this.crushables.populate();
         this.addNature();
         this.buildBatches();
 
@@ -429,6 +435,25 @@ export class World {
         this.scene.add(wires);
     }
 
+    // Red and white survey stakes marking the edge of the battle area.
+    addBoundary() {
+        const a = PLAY_AREA;
+        const red = new THREE.Color(0xa8322a);
+        const white = new THREE.Color(0xe6e0d2);
+        const box = new THREE.BoxGeometry(1, 1, 1);
+        const stake = (x, z) => {
+            const g = this.terrain.getHeightAt(x, z);
+            const lean = (this.random() - 0.5) * 0.08;
+            for (let i = 0; i < 4; i++) {
+                this.batches.trim.add(box, place(x, g + 0.25 + i * 0.4, z, 0.14, 0.42, 0.14, 0, lean),
+                    i % 2 === 0 ? white : red);
+            }
+        };
+        const step = 20;
+        for (let x = a.minX; x <= a.maxX; x += step) { stake(x, a.minZ); stake(x, a.maxZ); }
+        for (let z = a.minZ + step; z < a.maxZ; z += step) { stake(a.minX, z); stake(a.maxX, z); }
+    }
+
     addNature() {
         const terrain = this.terrain;
         const random = this.random;
@@ -437,6 +462,11 @@ export class World {
         const limit = this.mapLimit + 250;
         const clearOfStart = (x, z, r) => SPAWNS.every(sp => Math.hypot(x - sp.x, z - sp.z) > r);
         const clearOfRoad = (x, z, r) => terrain.roadDistance(x, z) > r;
+        // Most of the scatter goes inside the battle area, where it matters.
+        const spotX = () => random() < 0.7
+            ? PLAY_AREA.minX + random() * (PLAY_AREA.maxX - PLAY_AREA.minX) : (random() - 0.5) * 2 * limit;
+        const spotZ = () => random() < 0.7
+            ? PLAY_AREA.minZ + random() * (PLAY_AREA.maxZ - PLAY_AREA.minZ) : (random() - 0.5) * 2 * limit;
 
         // Date palms: the oasis along the wadi banks, plus village yards.
         let planted = 0;
@@ -473,10 +503,10 @@ export class World {
         }
 
         // Umbrella acacias in the wadi and scattered on the plain.
-        for (let tries = 0, count = 0; tries < 3000 && count < 70; tries++) {
-            const x = (random() - 0.5) * 2 * limit;
-            const inWadi = random() < 0.6;
-            const z = inWadi ? terrain.wadiZ(x) + (random() - 0.5) * 30 : (random() - 0.5) * 2 * limit;
+        for (let tries = 0, count = 0; tries < 3000 && count < 90; tries++) {
+            const x = spotX();
+            const inWadi = random() < 0.5;
+            const z = inWadi ? terrain.wadiZ(x) + (random() - 0.5) * 30 : spotZ();
             if (!clearOfStart(x, z, 45) || !clearOfRoad(x, z, 8) || !kit.isFree(x, z, 4)) continue;
             if (terrain.slopeAt(x, z) > 0.25) continue;
             veg.acacia(x, z);
@@ -490,12 +520,16 @@ export class World {
         const rockColour = () => new THREE.Color(rockTones[Math.floor(random() * rockTones.length)])
             .multiplyScalar(0.9 + random() * 0.2);
 
-        for (let tries = 0, count = 0; tries < 30000 && count < 900; tries++) {
-            const x = (random() - 0.5) * 2 * limit;
-            const z = (random() - 0.5) * 2 * limit;
+        for (let tries = 0, count = 0; tries < 40000 && count < 1100; tries++) {
+            const x = spotX();
+            const z = spotZ();
             const masks = terrain.getMasks(x, z);
             const slope = terrain.slopeAt(x, z);
-            const chance = masks.rock * 0.8 + Math.min(1, slope * 1.5) * 0.5 + 0.02;
+            // Boulders gather on rocky ground, steep slopes and the cut
+            // banks of the wadi.
+            const dw = terrain.wadiDistance(x, z);
+            const bank = dw > 11 && dw < 30 ? 0.35 : 0;
+            const chance = masks.rock * 0.8 + Math.min(1, slope * 1.5) * 0.5 + bank + 0.02;
             if (random() > chance) continue;
             if (!clearOfStart(x, z, 40) || !clearOfRoad(x, z, 7) || masks.settled > 0.3) continue;
             if (!kit.isFree(x, z, 1)) continue;
@@ -504,19 +538,19 @@ export class World {
             count++;
         }
 
-        for (let i = 0; i < 2600; i++) {
-            const x = (random() - 0.5) * 2 * limit;
-            const z = (random() - 0.5) * 2 * limit;
+        for (let i = 0; i < 3200; i++) {
+            const x = spotX();
+            const z = spotZ();
             if (!clearOfRoad(x, z, 5)) continue;
             if (terrain.getMasks(x, z).dune > 0.5) continue;
             veg.stone(x, z, 0.12 + random() * 0.35, rockColour());
         }
 
         // Scrub and dry grass; most of it in the wadi, sparse on dunes.
-        for (let i = 0; i < 5200; i++) {
-            const x = (random() - 0.5) * 2 * limit;
+        for (let i = 0; i < 6000; i++) {
+            const x = spotX();
             const inWadi = random() < 0.3;
-            const z = inWadi ? terrain.wadiZ(x) + (random() - 0.5) * 60 : (random() - 0.5) * 2 * limit;
+            const z = inWadi ? terrain.wadiZ(x) + (random() - 0.5) * 60 : spotZ();
             if (!clearOfRoad(x, z, 5) || !clearOfStart(x, z, 8)) continue;
             const masks = terrain.getMasks(x, z);
             if (masks.dune > 0.4 && random() < 0.8) continue;

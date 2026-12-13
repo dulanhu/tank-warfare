@@ -1,7 +1,13 @@
 // Square map in the corner: the battle area with north up, the capture
 // points, your team's tanks, and enemies your team has spotted.
 
-const BOUNDS = { minX: -460, maxX: 560, minZ: -400, maxZ: 680 };
+import { PLAY_AREA } from "../world/layout.js";
+
+const MARGIN = 25;
+const BOUNDS = {
+    minX: PLAY_AREA.minX - MARGIN, maxX: PLAY_AREA.maxX + MARGIN,
+    minZ: PLAY_AREA.minZ - MARGIN, maxZ: PLAY_AREA.maxZ + MARGIN
+};
 const SPOT_RANGE = 380;
 
 export class Minimap {
@@ -48,6 +54,8 @@ export class Minimap {
                 if (m.wadi > 0.4) { r -= 25; g -= 15; b -= 10; }
                 if (m.rock > 0.5) { r -= 30; g -= 30; b -= 25; }
                 if (terrain.roadDistance(x, z) < 5) { r = 110; g = 104; b = 96; }
+                const outside = x < PLAY_AREA.minX || x > PLAY_AREA.maxX || z < PLAY_AREA.minZ || z > PLAY_AREA.maxZ;
+                if (outside) { r *= 0.55; g *= 0.5; b *= 0.5; }
                 ctx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`;
                 ctx.fillRect(px, py, step, step);
             }
@@ -60,6 +68,12 @@ export class Minimap {
             if (mx < 0 || my < 0 || mx > s || my > s) continue;
             ctx.fillRect(mx - 1, my - 1, 2, 2);
         }
+        // Edge of the battle area.
+        const [x0, y0] = this.toMap(PLAY_AREA.maxX, PLAY_AREA.maxZ);
+        const [x1, y1] = this.toMap(PLAY_AREA.minX, PLAY_AREA.minZ);
+        ctx.strokeStyle = "rgba(190,50,40,0.9)";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
         return canvas;
     }
 

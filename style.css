@@ -997,3 +997,19 @@ canvas {
     from { transform: translateY(-8px); opacity: 0; }
     to { transform: none; opacity: 1; }
 }
+
+/* Edge of the battle area */
+.edge-warning {
+    position: fixed;
+    top: 30%;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font: 600 15px/1.2 system-ui, sans-serif;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #ffb4a8;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    pointer-events: none;
+    z-index: 30;
+}

@@ -13,7 +13,7 @@ export const TERRAIN_SIZE = 4000;
 const CELL = 10;
 const SEGMENTS = TERRAIN_SIZE / CELL;
 
-import { VILLAGE, HAMLET, RUINS, FARM, OASIS, SPAWNS, BERMS } from "./layout.js";
+import { VILLAGE, HAMLET, RUINS, FARM, OASIS, CAMP, SPAWNS, BERMS } from "./layout.js";
 export { VILLAGE, HAMLET, RUINS, FARM, OASIS };
 
 const JEBELS = [
@@ -23,7 +23,12 @@ const JEBELS = [
     { x: 420, z: 470, h: 22, r: 85 },
     { x: -870, z: 520, h: 30, r: 140 },
     { x: 900, z: 220, h: 30, r: 130 },
-    { x: 260, z: -760, h: 16, r: 70 }
+    { x: 260, z: -760, h: 16, r: 70 },
+    // Hills that close off the battle area to the east and west.
+    { x: 660, z: 130, h: 30, r: 110 },
+    { x: -590, z: -330, h: 20, r: 95 },
+    { x: -600, z: 470, h: 24, r: 100 },
+    { x: 640, z: 560, h: 18, r: 90 }
 ];
 
 const DUNES = { x: -640, z: -560, radius: 620 };
@@ -38,6 +43,7 @@ export class DesertTerrain {
         this.hamletHeight = this.rawHeight(HAMLET.x, HAMLET.z).road;
         this.ruinsHeight = this.rawHeight(RUINS.x, RUINS.z).road;
         this.farmHeight = this.rawHeight(FARM.x, FARM.z).road;
+        this.campHeight = this.rawHeight(CAMP.x, CAMP.z).road;
 
         this.heights = new Float32Array(this.stride * this.stride);
         this.masks = new Float32Array(this.stride * this.stride * 4);
@@ -121,8 +127,9 @@ export class DesertTerrain {
 
         // Dry riverbed with a flat sandy floor.
         const dw = this.wadiDistance(x, z);
-        const wadiMask = 1 - smoothstep(14, 44, dw);
-        const wadi = -4.5 * wadiMask;
+        // Steep cut banks like a real wadi, with a little slope at the top.
+        const wadiMask = 1 - smoothstep(13, 27, dw);
+        const wadi = -4.2 * wadiMask - 1.0 * (1 - smoothstep(26, 46, dw));
 
         const detail = 0.14 * n.value(x / 9, z / 9);
 
@@ -158,6 +165,7 @@ export class DesertTerrain {
         level(HAMLET, HAMLET.radius, this.hamletHeight);
         level(RUINS, RUINS.radius, this.ruinsHeight);
         level(FARM, FARM.radius, this.farmHeight);
+        level(CAMP, CAMP.radius, this.campHeight);
 
         for (const s of SPAWNS) {
             const spawn = 1 - smoothstep(40, 80, Math.hypot(x - s.x, z - s.z));

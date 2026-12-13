@@ -32,6 +32,7 @@ export class Match {
         // host's word on hits.
         this.authoritative = options.authoritative ?? true;
         this.graceSeconds = options.grace ?? GRACE_SECONDS;
+        world.crushables?.reset();
 
         this.shellGeometry = new THREE.SphereGeometry(0.07, 8, 6);
         this.trailGeometry = new THREE.CylinderGeometry(0.035, 0.035, 1, 6);
@@ -444,6 +445,7 @@ export class Match {
         this.frameStamp += 1;
 
         for (const vehicle of this.vehicles) vehicle.update(dt);
+        this.world.crushables?.update(dt, this.vehicles, this.effects);
         this.frameStamp += 1;
         this.updateShells(dt);
         this.effects.update(dt, (x, z) => this.heightAt(x, z));
