@@ -23,6 +23,10 @@ export class Match {
         this.time = 0;
         this.listeners = {};
         this.random = options.random || Math.random;
+        // In a multiplayer game only the host decides what a shell does to
+        // a tank. Everyone else flies shells for show and waits for the
+        // host's word on hits.
+        this.authoritative = options.authoritative ?? true;
 
         this.shellGeometry = new THREE.SphereGeometry(0.07, 8, 6);
         this.trailGeometry = new THREE.CylinderGeometry(0.035, 0.035, 1, 6);
@@ -199,6 +203,7 @@ export class Match {
         const objectT = objectHit ? objectHit.t : Infinity;
 
         if (best && best.t <= objectT && best.t <= groundT) {
+            if (!this.authoritative) return "gone";
             const result = resolveShellHit(best.vehicle, entry.shell, velocity, start, end, this.random);
             if (result) return this.onTankHit(entry, best.vehicle, result, start, velocity);
         }
@@ -261,7 +266,7 @@ export class Match {
             effects.sprite("smoke", point, { color: 0xd7c8a8, size: 1.2, endSize: 4, life: 2, opacity: 0.7, velocity: normal.clone().multiplyScalar(2), drag: 1.5 });
         }
 
-        if (explosive) this.blastNearby(entry, point);
+        if (explosive && this.authoritative) this.blastNearby(entry, point);
         this.emit("impact", entry, point, kind);
     }
 
@@ -301,8 +306,17 @@ export class Match {
                 : report.outcome === "ricochet" ? "ricochet"
                     : result.explode ? "scorch" : "dent";
             const size = type === "scorch" ? 1.2 : type === "ricochet" ? 0.5 : type === "hole" ? 0.55 : 0.45;
-            effects.addDecal(type, part, result.localPoint, result.localNormal, size, type === "ricochet" ? localDirection : null);
+            const along = type === "ricochet" ? localDirection : null;
+            effects.addDecal(type, part, result.localPoint, result.localNormal, size, along);
+            // Kept so other players' computers can draw the same mark.
+            report.mark = {
+                frame: result.frame, type, size,
+                p: result.localPoint.toArray(), n: result.localNormal.toArray(),
+                along: along ? along.toArray() : null
+            };
         }
+        report.explode = !!result.explode;
+        report.normal = result.normal.toArray();
 
         if (result.explode) effects.explosion(result.point.clone().addScaledVector(result.normal, 0.3), 0.9);
         if (report.outcome === "ricochet" || report.outcome === "non-penetration") {
@@ -328,6 +342,24 @@ export class Match {
 
         if (result.passThrough) return "flying";
         return "gone";
+    }
+
+    // Draws a hit that another computer worked out (multiplayer).
+    showRemoteHit(report, vehicle, point) {
+        const effects = this.effects;
+        const mark = report.mark;
+        const part = mark && { hull: vehicle.tank.hull, turret: vehicle.tank.turret, gun: vehicle.tank.gun, barrel: vehicle.tank.barrel }[mark.frame];
+        if (part) {
+            effects.addDecal(mark.type, part, new THREE.Vector3().fromArray(mark.p), new THREE.Vector3().fromArray(mark.n),
+                mark.size, mark.along ? new THREE.Vector3().fromArray(mark.along) : null);
+        }
+        const normal = report.normal ? new THREE.Vector3().fromArray(report.normal) : new THREE.Vector3(0, 1, 0);
+        if (report.explode) effects.explosion(point.clone().addScaledVector(normal, 0.3), 0.9);
+        if (report.outcome === "ricochet" || report.outcome === "non-penetration") {
+            effects.sparks(point, normal, report.outcome === "ricochet" ? 16 : 10);
+        } else if (report.outcome === "penetration") {
+            effects.sparks(point, normal, 8);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -385,6 +417,10 @@ export class Match {
         for (const decal of this.effects.decals) decal.parent?.remove(decal);
         for (const p of this.effects.particles) this.scene.remove(p.sprite);
         for (const d of this.effects.debris) this.scene.remove(d.mesh);
+        this.effects.decals = [];
+        this.effects.particles = [];
+        this.effects.debris = [];
+        this.effects.emitters = [];
         this.listeners = {};
     }
 }

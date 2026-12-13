@@ -29,6 +29,7 @@ const REPAIRABLE = ["engine", "transmission", "trackL", "trackR", "barrel", "bre
 const REPAIR_TIME = 14;
 
 const ALL_MODULES = [...MODULES, ...EXTERNAL_MODULES];
+const MODULE_ORDER = ALL_MODULES.map(m => m.id);
 
 let nextId = 1;
 
@@ -229,6 +230,15 @@ export class Vehicle {
             return;
         }
 
+        // Tanks driven by another computer: follow the latest network state.
+        if (this.isRemote) {
+            if (this.match.authoritative) this.updateRepairs(dt);
+            this.updateFire(dt);
+            this.followNetState(dt);
+            this.tank.update(dt);
+            return;
+        }
+
         this.updateRepairs(dt);
         this.updateFire(dt);
         if (!this.alive) return;
@@ -265,7 +275,7 @@ export class Vehicle {
             if (this.modules[id].hp > 0) this.modules[id].hp = Math.max(0, this.modules[id].hp - dt * 4);
         }
         this.modules.engine.hp = Math.max(0, this.modules.engine.hp - dt * 6);
-        if (this.crewCount < 2) this.destroy(this.lastHitBy, "fire");
+        if (this.crewCount < 2 && this.match.authoritative) this.destroy(this.lastHitBy, "fire");
     }
 
     groundAt(x, z) {
@@ -479,10 +489,75 @@ export class Vehicle {
     }
 
     // ------------------------------------------------------------------
+    // Network
+
+    // A compact copy of where the tank is and where its gun points.
+    netState() {
+        const h = this.hull;
+        return [
+            round(h.position.x, 100), round(h.position.y, 100), round(h.position.z, 100),
+            round(h.rotation.x, 1000), round(h.rotation.y, 1000), round(h.rotation.z, 1000),
+            round(this.turretYaw, 1000), round(this.gunElevation, 1000), round(this.drive.speed, 100)
+        ];
+    }
+
+    setNetState(state, snap = false) {
+        this.netTarget = state;
+        if (snap || !this.hadNetState) {
+            this.hadNetState = true;
+            this.followNetState(1, true);
+        }
+    }
+
+    followNetState(dt, snap = false) {
+        const s = this.netTarget;
+        if (!s) return;
+        const k = snap ? 1 : 1 - Math.exp(-dt * 14);
+        const h = this.hull;
+        // Carry on a little with the last known speed between updates.
+        const lead = snap ? 0 : s[8] * dt;
+        h.position.x += (s[0] + Math.sin(s[4]) * lead - h.position.x) * k;
+        h.position.y += (s[1] - h.position.y) * k;
+        h.position.z += (s[2] + Math.cos(s[4]) * lead - h.position.z) * k;
+        h.rotation.x += angleDiff(s[3], h.rotation.x) * k;
+        h.rotation.y += angleDiff(s[4], h.rotation.y) * k;
+        h.rotation.z += angleDiff(s[5], h.rotation.z) * k;
+        this.turretYaw += angleDiff(s[6], this.turretYaw) * k;
+        this.gunElevation += (s[7] - this.gunElevation) * k;
+        this.drive.speed = s[8];
+        this.tank.speed = s[8];
+        this.tank.turret.rotation.y = this.turretYaw;
+        this.tank.setGunElevation(this.gunElevation);
+    }
+
+    // Damage state, so every computer shows the same broken parts.
+    netDamage() {
+        return [MODULE_ORDER.map(id => Math.round(this.modules[id].hp)), Math.ceil(this.fire)];
+    }
+
+    setNetDamage(data) {
+        const [hp, fire] = data;
+        MODULE_ORDER.forEach((id, i) => {
+            const m = this.modules[id];
+            if (m.hp > 0 && hp[i] <= 0) m.repair = 0;
+            m.hp = hp[i];
+        });
+        this.fire = fire;
+    }
+
+    // ------------------------------------------------------------------
 
     dispose() {
         this.world.scene.remove(this.hull);
     }
+}
+
+function round(value, scale) {
+    return Math.round(value * scale) / scale;
+}
+
+function angleDiff(target, current) {
+    return Math.atan2(Math.sin(target - current), Math.cos(target - current));
 }
 
 function angleTowards(current, target, maxStep) {

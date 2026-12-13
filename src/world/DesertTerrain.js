@@ -13,10 +13,8 @@ export const TERRAIN_SIZE = 4000;
 const CELL = 10;
 const SEGMENTS = TERRAIN_SIZE / CELL;
 
-export const VILLAGE = { x: 70, z: 165, radius: 115 };
-export const HAMLET = { x: -430, z: -170, radius: 55 };
-export const RUINS = { x: 470, z: 60, radius: 45 };
-export const OASIS = { x: 150, z: 300 };
+import { VILLAGE, HAMLET, RUINS, FARM, OASIS, SPAWNS, BERMS } from "./layout.js";
+export { VILLAGE, HAMLET, RUINS, FARM, OASIS };
 
 const JEBELS = [
     { x: -560, z: 150, h: 34, r: 120 },
@@ -39,6 +37,7 @@ export class DesertTerrain {
         this.villageHeight = this.rawHeight(VILLAGE.x, VILLAGE.z).road;
         this.hamletHeight = this.rawHeight(HAMLET.x, HAMLET.z).road;
         this.ruinsHeight = this.rawHeight(RUINS.x, RUINS.z).road;
+        this.farmHeight = this.rawHeight(FARM.x, FARM.z).road;
 
         this.heights = new Float32Array(this.stride * this.stride);
         this.masks = new Float32Array(this.stride * this.stride * 4);
@@ -158,9 +157,26 @@ export class DesertTerrain {
         level(VILLAGE, VILLAGE.radius, this.villageHeight);
         level(HAMLET, HAMLET.radius, this.hamletHeight);
         level(RUINS, RUINS.radius, this.ruinsHeight);
+        level(FARM, FARM.radius, this.farmHeight);
 
-        const spawn = 1 - smoothstep(25, 55, Math.hypot(x, z));
-        height += (raw.road - height) * spawn;
+        for (const s of SPAWNS) {
+            const spawn = 1 - smoothstep(40, 80, Math.hypot(x - s.x, z - s.z));
+            height += (raw.road - height) * spawn;
+        }
+
+        // Earth banks for hull-down cover, rounded at the ends.
+        for (const b of BERMS) {
+            const dx = b.bx - b.ax;
+            const dz = b.bz - b.az;
+            const len2 = dx * dx + dz * dz;
+            const t = Math.max(0, Math.min(1, ((x - b.ax) * dx + (z - b.az) * dz) / len2));
+            const d = Math.hypot(x - (b.ax + dx * t), z - (b.az + dz * t));
+            if (d < 9) {
+                const bump = b.h * Math.cos(Math.min(1, d / 9) * Math.PI / 2) ** 2;
+                height += bump * (1 + 0.12 * this.noise.value(x / 4, z / 4));
+                settled = Math.max(settled, 0.35 * (1 - d / 9));
+            }
+        }
 
         return {
             height,

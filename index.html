@@ -38,7 +38,19 @@
                 "src/game/Vehicle.js",
                 "src/game/Match.js",
                 "src/game/PlayerController.js",
-                "src/effects/Effects.js"
+                "src/effects/Effects.js",
+                "src/world/layout.js",
+                "src/world/Battlefield.js",
+                "src/game/Objectives.js",
+                "src/game/Bot.js",
+                "src/game/Session.js",
+                "src/game/Tutorial.js",
+                "src/ui/Menu.js",
+                "src/ui/Minimap.js",
+                "src/ui/ObjectiveHud.js",
+                "src/net/Transport.js",
+                "src/net/Lobby.js",
+                "src/net/NetBattle.js"
             ];
             var imports = {};
             GAME_MODULES.forEach(function (path) {
@@ -70,23 +82,11 @@
 
         <div id="hud">
 
-            <div class="vehicle-info">
-                <h2>TANK WARFARE</h2>
-                <p>Vehicle: T-54 (1951)</p>
-                <p>Health: <span id="health">100</span>%</p>
-                <p>Ammo: <span id="ammo">50</span></p>
-            </div>
-
             <div id="minimap-container">
                 <canvas id="minimap"></canvas>
             </div>
 
-            <div id="vehicle-status">
-                <p>Speed: <span id="speed">0</span> km/h</p>
-                <p>Engine: <span id="engine-status">OPERATIONAL</span></p>
-                <p>Tracks: <span id="track-status">OPERATIONAL</span></p>
-                <p>Turret: <span id="turret-status">OPERATIONAL</span></p>
-            </div>
+            <div id="vehicle-status"></div>
 
         </div>
 

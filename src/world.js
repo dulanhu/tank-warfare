@@ -1,5 +1,7 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
-import { DesertTerrain, VILLAGE, HAMLET, RUINS, OASIS, TERRAIN_SIZE } from "./world/DesertTerrain.js";
+import { DesertTerrain, TERRAIN_SIZE } from "./world/DesertTerrain.js";
+import { VILLAGE, HAMLET, RUINS, OASIS, OBJECTIVES, SPAWNS } from "./world/layout.js";
+import { Battlefield } from "./world/Battlefield.js";
 import { GeometryBatch, place } from "./world/GeometryBatch.js";
 import { BuildingKit } from "./world/buildings.js";
 import { Vegetation } from "./world/vegetation.js";
@@ -58,6 +60,7 @@ export class World {
         this.scene.add(this.terrain.buildMesh());
         this.addRoad();
         this.addSettlements();
+        this.addBattlefield();
         this.addTelegraphLine();
         this.addNature();
         this.buildBatches();
@@ -295,8 +298,9 @@ export class World {
         const kit = new BuildingKit(terrain, random, this.batches.walls, this.batches.trim, this.colliders);
         this.kit = kit;
 
-        // Keep the start point and the road clear.
-        kit.reserve(0, 0, 40);
+        // Keep the team start areas and the capture point centres clear.
+        for (const spawn of SPAWNS) kit.reserve(spawn.x, spawn.z, 45);
+        for (const o of OBJECTIVES) kit.reserve(o.x, o.z, o.id === "B" ? 14 : 8);
 
         // Village mosque near the middle.
         const mosque = { x: VILLAGE.x - 8, z: VILLAGE.z + 18 };
@@ -354,7 +358,7 @@ export class World {
         kit.reserve(HAMLET.x - 40, HAMLET.z + 35, 5);
 
         // Abandoned buildings to the east.
-        for (let i = 0; i < 9; i++) {
+        for (let i = 0; i < 16; i++) {
             const a = random() * Math.PI * 2;
             const r = random() * RUINS.radius;
             const x = RUINS.x + Math.sin(a) * r;
@@ -366,6 +370,11 @@ export class World {
 
         // A lone tomb on the eastern hill top.
         kit.tomb(600, -320, 1.1);
+    }
+
+    addBattlefield() {
+        const veg = new Vegetation(this.terrain, this.random, this.batches, this.colliders);
+        new Battlefield(this, this.kit, veg).build();
     }
 
     addTelegraphLine() {
@@ -426,7 +435,7 @@ export class World {
         const kit = this.kit;
         const veg = new Vegetation(terrain, random, this.batches, this.colliders);
         const limit = this.mapLimit + 250;
-        const clearOfStart = (x, z, r) => Math.hypot(x, z) > r;
+        const clearOfStart = (x, z, r) => SPAWNS.every(sp => Math.hypot(x - sp.x, z - sp.z) > r);
         const clearOfRoad = (x, z, r) => terrain.roadDistance(x, z) > r;
 
         // Date palms: the oasis along the wadi banks, plus village yards.
