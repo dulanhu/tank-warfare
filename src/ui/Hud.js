@@ -33,8 +33,8 @@ export class Hud {
         this.help = document.createElement("div");
         this.help.id = "controls-help";
         this.help.innerHTML =
-            "CLICK TO PLAY · MOUSE AIM · LMB FIRE · SHIFT / RMB SIGHT · " +
-            "WHEEL ZOOM · WASD DRIVE · 1 / 2 SHELL · C FREE LOOK · ESC RELEASE MOUSE";
+            "CLICK TO PLAY · MOUSE AIM · LMB FIRE · SHIFT SIGHT · RMB ZOOM · " +
+            "WHEEL CAMERA DISTANCE · WASD DRIVE · 1 / 2 SHELL · C FREE LOOK · ESC MENU";
         document.body.appendChild(this.help);
 
         this.speedEl = document.getElementById("speed");
@@ -42,6 +42,18 @@ export class Hud {
 
         this.resize();
         window.addEventListener("resize", () => this.resize());
+    }
+
+    setVisible(visible) {
+        this.canvas.style.display = visible ? "" : "none";
+        this.panel.style.display = visible ? "" : "none";
+        this.help.style.display = visible ? "" : "none";
+    }
+
+    dispose() {
+        this.canvas.remove();
+        this.panel.remove();
+        this.help.remove();
     }
 
     resize() {
@@ -85,7 +97,8 @@ export class Hud {
         const cy = h / 2;
 
         ctx.save();
-        ctx.strokeStyle = WHITE;
+        const ink = state.aimEnemy ? "rgba(255,90,70,0.95)" : WHITE;
+        ctx.strokeStyle = ink;
         ctx.lineWidth = 1.5;
         ctx.shadowColor = "rgba(0,0,0,0.8)";
         ctx.shadowBlur = 3;
@@ -99,7 +112,7 @@ export class Hud {
         ctx.moveTo(cx, cy + gap); ctx.lineTo(cx, cy + gap + len);
         ctx.stroke();
 
-        ctx.fillStyle = WHITE;
+        ctx.fillStyle = ink;
         ctx.fillRect(cx - 1, cy - 1, 2, 2);
 
         // Distance to where the crosshair points.

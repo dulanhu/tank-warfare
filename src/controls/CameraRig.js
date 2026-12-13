@@ -8,6 +8,8 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.m
 
 const BASE_FOV = 65;
 const SIGHT_ZOOMS = [3.5, 7];
+// Holding the right mouse button in third person narrows the view.
+const THIRD_PERSON_ZOOM = 2.2;
 
 const MOUSE_SENSITIVITY = 0.0021; // radians per pixel in third person
 const MIN_DISTANCE = 7;
@@ -39,19 +41,34 @@ export class CameraRig {
         this.distance = 12;
         this.smoothDistance = this.distance;
         this.zoomIndex = 0;
+        this.zoomHeld = false;
+        this.smoothZoom = 1;
 
         this.forward = new THREE.Vector3();
         this.position = new THREE.Vector3();
     }
 
+    get targetZoom() {
+        if (this.mode === "sight") return SIGHT_ZOOMS[this.zoomIndex];
+        return this.zoomHeld ? THIRD_PERSON_ZOOM : 1;
+    }
+
+    // The zoom now on screen (it eases between levels).
     get zoom() {
-        return this.mode === "sight" ? SIGHT_ZOOMS[this.zoomIndex] : 1;
+        return this.smoothZoom;
+    }
+
+    // Right mouse button in the sight: switch between the two
+    // magnifications.
+    cycleSightZoom() {
+        this.zoomIndex = (this.zoomIndex + 1) % SIGHT_ZOOMS.length;
     }
 
     // aimPoint: the point currently under the crosshair. Switching views
     // keeps it under the crosshair, so the aim doesn't jump.
     toggleSight(aimPoint) {
         this.mode = this.mode === "third" ? "sight" : "third";
+        this.smoothZoom = this.targetZoom;
 
         if (aimPoint) {
             const from = new THREE.Vector3();
@@ -95,13 +112,7 @@ export class CameraRig {
         this.pitch = THREE.MathUtils.clamp(this.pitch, minPitch, maxPitch);
 
         if (wheelSteps) {
-            if (this.mode === "sight") {
-                this.zoomIndex = THREE.MathUtils.clamp(
-                    this.zoomIndex - Math.sign(wheelSteps),
-                    0,
-                    SIGHT_ZOOMS.length - 1
-                );
-            } else {
+            if (this.mode !== "sight") {
                 this.distance = THREE.MathUtils.clamp(
                     this.distance + wheelSteps * DISTANCE_STEP,
                     MIN_DISTANCE,
@@ -113,6 +124,11 @@ export class CameraRig {
 
     update(deltaTime) {
         const camera = this.camera;
+
+        // Ease the zoom; snap when entering or leaving the sight.
+        const target = this.targetZoom;
+        if (Math.abs(target - this.smoothZoom) > 2.5) this.smoothZoom = target;
+        else this.smoothZoom += (target - this.smoothZoom) * (1 - Math.exp(-14 * deltaTime));
 
         this.forward.set(
             Math.sin(this.yaw) * Math.cos(this.pitch),

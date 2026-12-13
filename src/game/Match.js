@@ -1,0 +1,390 @@
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
+import { raycastSegment } from "../systems/Collision.js";
+import { dragFactor, stepShell } from "../weapons/Ballistics.js";
+import { resolveShellHit, externalBlast, SHELL_COMBAT } from "../combat/Damage.js";
+import { traceArmor } from "../combat/T54Armor.js";
+import { Effects } from "../effects/Effects.js";
+import { Vehicle } from "./Vehicle.js";
+
+// Everything that happens in one battle: the tanks, the shells in the
+// air, hits and their effects. Game rules (capture points, winning) sit
+// on top of this in GameMode.
+
+const SHELL_LIFETIME = 7;
+
+export class Match {
+    constructor(world, options = {}) {
+        this.world = world;
+        this.scene = world.scene;
+        this.vehicles = [];
+        this.shells = [];
+        this.effects = new Effects(world.scene);
+        this.frameStamp = 0;
+        this.time = 0;
+        this.listeners = {};
+        this.random = options.random || Math.random;
+
+        this.shellGeometry = new THREE.SphereGeometry(0.07, 8, 6);
+        this.trailGeometry = new THREE.CylinderGeometry(0.035, 0.035, 1, 6);
+    }
+
+    on(event, handler) {
+        (this.listeners[event] ||= []).push(handler);
+    }
+
+    emit(event, ...args) {
+        for (const handler of this.listeners[event] || []) handler(...args);
+    }
+
+    addVehicle(options) {
+        const vehicle = new Vehicle(this, options);
+        this.vehicles.push(vehicle);
+        return vehicle;
+    }
+
+    removeVehicle(vehicle) {
+        vehicle.dispose();
+        this.vehicles = this.vehicles.filter(v => v !== vehicle);
+    }
+
+    heightAt(x, z) {
+        return this.world.getHeightAt(x, z);
+    }
+
+    // First thing a straight ray meets: ground, a building or a tank.
+    castRay(origin, direction, maxDistance, ignore = null, includeVehicles = true) {
+        const end = origin.clone().addScaledVector(direction, maxDistance);
+        let best = maxDistance;
+        let vehicle = null;
+
+        const objectHit = raycastSegment(this.world.colliders, origin, end);
+        if (objectHit) best = objectHit.t * maxDistance;
+
+        for (const v of includeVehicles ? this.vehicles : []) {
+            if (v === ignore) continue;
+            const toCentre = v.centre.sub(origin);
+            const along = toCentre.dot(direction);
+            if (along < 0 || along > best + 5) continue;
+            if (toCentre.lengthSq() - along * along > 30) continue;
+
+            const hits = traceArmor(v.frames(), origin, end);
+            if (hits.length && hits[0].t * maxDistance < best) {
+                best = hits[0].t * maxDistance;
+                vehicle = v;
+            }
+        }
+
+        // March along the ray to find the ground, then refine.
+        const step = 2;
+        let previous = 0;
+        for (let t = step; t <= best; t += step) {
+            const p = origin.clone().addScaledVector(direction, t);
+            if (p.y <= this.heightAt(p.x, p.z)) {
+                let low = previous;
+                let high = t;
+                for (let i = 0; i < 12; i++) {
+                    const mid = (low + high) / 2;
+                    const q = origin.clone().addScaledVector(direction, mid);
+                    if (q.y > this.heightAt(q.x, q.z)) low = mid;
+                    else high = mid;
+                }
+                best = (low + high) / 2;
+                vehicle = null;
+                break;
+            }
+            previous = t;
+        }
+
+        return {
+            point: origin.clone().addScaledVector(direction, best),
+            distance: best,
+            hit: best < maxDistance,
+            vehicle
+        };
+    }
+
+    // ------------------------------------------------------------------
+    // Shells
+
+    spawnShell(owner, shell, start, direction) {
+        const mesh = new THREE.Mesh(this.shellGeometry, new THREE.MeshBasicMaterial({ color: shell.tracerColor }));
+        mesh.position.copy(start);
+        this.scene.add(mesh);
+
+        const trail = new THREE.Mesh(this.trailGeometry, new THREE.MeshBasicMaterial({
+            color: shell.tracerColor, transparent: true, opacity: 0.55
+        }));
+        this.scene.add(trail);
+
+        // Muzzle smoke.
+        this.effects.sprite("smoke", start.clone().addScaledVector(direction, 1.5), {
+            color: 0xb9ad98, size: 1.5, endSize: 6, life: 2.2, opacity: 0.6,
+            velocity: direction.clone().multiplyScalar(4), drag: 1.5, gravity: -0.3
+        });
+
+        const entry = {
+            owner,
+            shell,
+            mesh,
+            trail,
+            velocity: direction.clone().multiplyScalar(shell.velocity),
+            drag: dragFactor(shell),
+            age: 0,
+            travel: 0,
+            ricochets: 0,
+            ignore: owner
+        };
+        this.shells.push(entry);
+        this.emit("fired", owner, shell, start, direction);
+        return entry;
+    }
+
+    removeShell(index) {
+        const entry = this.shells[index];
+        this.scene.remove(entry.mesh);
+        this.scene.remove(entry.trail);
+        entry.mesh.material.dispose();
+        entry.trail.material.dispose();
+        this.shells.splice(index, 1);
+    }
+
+    updateShells(dt) {
+        for (let i = this.shells.length - 1; i >= 0; i--) {
+            const entry = this.shells[i];
+            const start = entry.mesh.position.clone();
+            const velocityBefore = entry.velocity.clone();
+
+            stepShell(entry.mesh.position, entry.velocity, entry.drag, dt);
+            entry.age += dt;
+
+            const end = entry.mesh.position.clone();
+            const travel = end.clone().sub(start);
+            const length = travel.length();
+
+            const streak = Math.min(length, 30);
+            entry.trail.position.copy(end).addScaledVector(travel, -streak / Math.max(length, 1e-6) / 2);
+            entry.trail.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), travel.clone().normalize());
+            entry.trail.scale.set(1, Math.max(streak, 0.01), 1);
+
+            const outcome = this.traceShell(entry, start, end, velocityBefore);
+            entry.travel += length;
+
+            if (outcome === "gone" || entry.age >= SHELL_LIFETIME) this.removeShell(i);
+        }
+    }
+
+    // Checks one step of flight. Returns "gone" if the shell stopped.
+    traceShell(entry, start, end, velocity) {
+        const segment = end.clone().sub(start);
+        const length = segment.length();
+        const direction = segment.clone().normalize();
+
+        // Nearest tank along the path.
+        let best = null;
+        for (const vehicle of this.vehicles) {
+            if (vehicle === entry.ignore && entry.age < 0.3) continue;
+            const toCentre = vehicle.centre.sub(start);
+            const along = THREE.MathUtils.clamp(toCentre.dot(direction), 0, length);
+            const closest = start.clone().addScaledVector(direction, along);
+            if (closest.distanceToSquared(vehicle.centre) > 49) continue;
+
+            const hits = traceArmor(vehicle.frames(), start, end);
+            if (hits.length && (!best || hits[0].t < best.t)) best = { vehicle, t: hits[0].t };
+        }
+
+        // World objects and the ground.
+        const objectHit = raycastSegment(this.world.colliders, start, end);
+        const ground = this.castRay(start, direction, length, null, false);
+        const groundT = ground.hit && ground.distance < length - 1e-6 ? ground.distance / length : Infinity;
+        const objectT = objectHit ? objectHit.t : Infinity;
+
+        if (best && best.t <= objectT && best.t <= groundT) {
+            const result = resolveShellHit(best.vehicle, entry.shell, velocity, start, end, this.random);
+            if (result) return this.onTankHit(entry, best.vehicle, result, start, velocity);
+        }
+
+        if (objectT <= groundT && objectHit) {
+            const point = start.clone().lerp(end, objectT);
+            this.onWorldHit(entry, point, this.colliderNormal(objectHit.collider, point, direction), direction, "object");
+            return "gone";
+        }
+
+        if (groundT < Infinity) {
+            const point = ground.point;
+            this.onWorldHit(entry, point, this.groundNormal(point.x, point.z), direction, "ground");
+            return "gone";
+        }
+
+        return "flying";
+    }
+
+    groundNormal(x, z) {
+        const e = 1;
+        const hx = this.heightAt(x + e, z) - this.heightAt(x - e, z);
+        const hz = this.heightAt(x, z + e) - this.heightAt(x, z - e);
+        return new THREE.Vector3(-hx, 2 * e, -hz).normalize();
+    }
+
+    colliderNormal(collider, point, direction) {
+        if (point.y >= collider.top - 0.05) return new THREE.Vector3(0, 1, 0);
+        if (collider.type === "circle") {
+            return new THREE.Vector3(point.x - collider.x, 0, point.z - collider.z).normalize();
+        }
+        // Oriented box: which face, in its local space.
+        const dx = point.x - collider.x;
+        const dz = point.z - collider.z;
+        const lx = dx * collider.cos - dz * collider.sin;
+        const lz = dx * collider.sin + dz * collider.cos;
+        const fx = Math.abs(lx) / collider.hw;
+        const fz = Math.abs(lz) / collider.hl;
+        const local = fx > fz ? [Math.sign(lx), 0] : [0, Math.sign(lz)];
+        const normal = new THREE.Vector3(
+            local[0] * collider.cos + local[1] * collider.sin,
+            0,
+            -local[0] * collider.sin + local[1] * collider.cos
+        );
+        if (normal.dot(direction) > 0) normal.negate();
+        return normal;
+    }
+
+    onWorldHit(entry, point, normal, direction, kind) {
+        const explosive = SHELL_COMBAT[entry.shell.id].kind === "he";
+        const effects = this.effects;
+
+        if (kind === "ground") {
+            effects.addDecal("crater", this.scene, point, normal, explosive ? 3.2 : 1.4);
+            effects.groundImpact(point, normal, explosive);
+        } else {
+            effects.addDecal(explosive ? "scorch" : "pock", this.scene, point, normal, explosive ? 2.2 : 0.8);
+            if (explosive) effects.explosion(point.clone().addScaledVector(normal, 0.3), 1);
+            effects.chunks(point.clone().addScaledVector(normal, 0.2), 6, 0xcbb894, 5);
+            effects.sprite("smoke", point, { color: 0xd7c8a8, size: 1.2, endSize: 4, life: 2, opacity: 0.7, velocity: normal.clone().multiplyScalar(2), drag: 1.5 });
+        }
+
+        if (explosive) this.blastNearby(entry, point);
+        this.emit("impact", entry, point, kind);
+    }
+
+    // High explosive landing near a tank can still break tracks or the gun.
+    blastNearby(entry, point) {
+        const radius = SHELL_COMBAT[entry.shell.id].blastRadius;
+        for (const vehicle of this.vehicles) {
+            if (!vehicle.alive) continue;
+            if (vehicle.centre.distanceTo(point) > radius + 4) continue;
+            const report = this.newReport(entry, vehicle, point, "hit");
+            externalBlast(vehicle, point, radius, report);
+            if (report.events.length) {
+                vehicle.afterHit(report, entry.owner);
+                this.emit("hit", report, point, entry.owner, vehicle);
+            }
+        }
+    }
+
+    newReport(entry, target, point, outcome) {
+        return {
+            target, shell: entry.shell, outcome, plate: "Near miss", thickness: 0, angle: 0,
+            effective: 0, penetration: 0, distance: entry.travel, events: [], spaced: []
+        };
+    }
+
+    onTankHit(entry, vehicle, result, start, velocity) {
+        const report = result.report;
+        report.distance = entry.travel + start.distanceTo(result.point);
+        const effects = this.effects;
+        const direction = velocity.clone().normalize();
+
+        // Mark on the armour, stuck to the part that was hit.
+        const part = { hull: vehicle.tank.hull, turret: vehicle.tank.turret, gun: vehicle.tank.gun, barrel: vehicle.tank.barrel }[result.frame];
+        if (part && result.localPoint) {
+            const localDirection = direction.clone().transformDirection(part.matrixWorld.clone().invert());
+            const type = report.outcome === "penetration" ? "hole"
+                : report.outcome === "ricochet" ? "ricochet"
+                    : result.explode ? "scorch" : "dent";
+            const size = type === "scorch" ? 1.2 : type === "ricochet" ? 0.5 : type === "hole" ? 0.55 : 0.45;
+            effects.addDecal(type, part, result.localPoint, result.localNormal, size, type === "ricochet" ? localDirection : null);
+        }
+
+        if (result.explode) effects.explosion(result.point.clone().addScaledVector(result.normal, 0.3), 0.9);
+        if (report.outcome === "ricochet" || report.outcome === "non-penetration") {
+            effects.sparks(result.point, result.normal, report.outcome === "ricochet" ? 16 : 10);
+        }
+        if (report.outcome === "penetration" && !result.explode) {
+            effects.sparks(result.point, direction.clone().negate(), 8);
+            effects.sprite("smoke", result.point, { color: 0x4a4540, size: 0.8, endSize: 3, life: 1.6, opacity: 0.6, velocity: result.normal.clone().multiplyScalar(1.5) });
+        }
+
+        vehicle.afterHit(report, entry.owner);
+        this.emit("hit", report, result.point, entry.owner, vehicle);
+
+        // A ricochet flies on in its new direction.
+        if (result.ricochetVelocity) {
+            entry.mesh.position.copy(result.point).addScaledVector(result.normal, 0.05);
+            entry.velocity.copy(result.ricochetVelocity);
+            entry.ignore = vehicle;
+            entry.age = 0;
+            entry.ricochets += 1;
+            return entry.ricochets > 2 ? "gone" : "flying";
+        }
+
+        if (result.passThrough) return "flying";
+        return "gone";
+    }
+
+    // ------------------------------------------------------------------
+
+    onVehicleDestroyed(vehicle, attacker, cause) {
+        const effects = this.effects;
+        const tank = vehicle.tank;
+
+        if (cause === "ammunition detonation") {
+            const centre = vehicle.centre;
+            effects.detonation(centre);
+            // The turret is thrown off the hull.
+            const turret = tank.turret;
+            turret.updateWorldMatrix(true, false);
+            const position = new THREE.Vector3();
+            const quaternion = new THREE.Quaternion();
+            const scale = new THREE.Vector3();
+            turret.matrixWorld.decompose(position, quaternion, scale);
+            tank.hull.remove(turret);
+            this.scene.add(turret);
+            turret.position.copy(position);
+            turret.quaternion.copy(quaternion);
+            effects.toss(turret,
+                new THREE.Vector3((this.random() - 0.5) * 6, 9 + this.random() * 6, (this.random() - 0.5) * 6),
+                new THREE.Vector3((this.random() - 0.5) * 3, (this.random() - 0.5) * 4, (this.random() - 0.5) * 3));
+            vehicle.tossedTurret = turret;
+            effects.addEmitter(tank.hull, new THREE.Vector3(0, 1.4, 0.3), "fire", 40);
+        } else {
+            effects.explosion(vehicle.centre, 0.8);
+            effects.addEmitter(tank.hull, new THREE.Vector3(0, 1.6, -1.2), "fire", 25);
+        }
+        effects.addEmitter(tank.hull, new THREE.Vector3(0, 1.8, -0.5), "smoke");
+
+        if (attacker && attacker !== vehicle) attacker.kills += 1;
+        this.emit("destroyed", vehicle, attacker, cause);
+    }
+
+    update(dt) {
+        this.time += dt;
+        this.frameStamp += 1;
+
+        for (const vehicle of this.vehicles) vehicle.update(dt);
+        this.frameStamp += 1;
+        this.updateShells(dt);
+        this.effects.update(dt, (x, z) => this.heightAt(x, z));
+    }
+
+    dispose() {
+        for (let i = this.shells.length - 1; i >= 0; i--) this.removeShell(i);
+        for (const vehicle of this.vehicles) {
+            vehicle.dispose();
+            if (vehicle.tossedTurret) this.scene.remove(vehicle.tossedTurret);
+        }
+        this.vehicles = [];
+        for (const decal of this.effects.decals) decal.parent?.remove(decal);
+        for (const p of this.effects.particles) this.scene.remove(p.sprite);
+        for (const d of this.effects.debris) this.scene.remove(d.mesh);
+        this.listeners = {};
+    }
+}

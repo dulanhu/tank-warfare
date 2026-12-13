@@ -1,4 +1,5 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
+import { GeometryBatch } from "../world/GeometryBatch.js";
 
 // T-54 (1951 production) built from procedural geometry.
 //
@@ -24,11 +25,23 @@ const IDLER = { z: 2.62, y: 0.60, r: 0.30 };
 const LINK_PITCH = 0.137;
 
 const HULL_ROOF_Y = 1.48;
+
+const PAINT_SCHEMES = {
+    green: { paint: 0x4f5c3d, dark: 0x3a4630, cast: 0x4b5839 },
+    sand: { paint: 0x9c8a63, dark: 0x7a6b4d, cast: 0x938260 }
+};
+
+// Noise textures are the same for every tank, so make each size once.
+const noiseTextureCache = new Map();
 const FENDER_Y = 1.05;
 
 export class Tank3D {
-    constructor(scene) {
+    // options.paint: "green" (default) or "sand".
+    // options.light: give the muzzle flash a real light (costly; only for
+    // the player's own tank).
+    constructor(scene, options = {}) {
         this.scene = scene;
+        this.options = { paint: "green", light: true, ...options };
         this.speed = 0;
         this.trackSystems = [];
         this.wheels = [];
@@ -63,6 +76,61 @@ export class Tank3D {
         this.sightOffset = new THREE.Vector3(0.42, 0.5, 1.02);
 
         this.hull.position.set(0, 0, 0);
+
+        // Hundreds of small parts would cost a draw call each; merge the
+        // parts that never move relative to each other.
+        this.bake();
+    }
+
+    // Merges the plain mesh children of every rigid group (hull, turret,
+    // gun, barrel and each wheel) into one mesh per material.
+    bake() {
+        const groups = [
+            this.hull, this.turret, this.gun, this.barrel,
+            ...this.wheels, ...this.sprockets, ...this.idlers
+        ].filter(Boolean);
+
+        for (const group of groups) {
+            const byMaterial = new Map();
+
+            for (const child of [...group.children]) {
+                if (!child.isMesh || child.isInstancedMesh || child.children.length) continue;
+                if (Array.isArray(child.material)) continue;
+
+                child.updateMatrix();
+                if (!byMaterial.has(child.material)) byMaterial.set(child.material, []);
+                byMaterial.get(child.material).push(child);
+            }
+
+            for (const [material, meshes] of byMaterial) {
+                if (meshes.length < 2) continue;
+
+                const batch = new GeometryBatch();
+                const white = new THREE.Color(1, 1, 1);
+                let casts = false;
+
+                for (const mesh of meshes) {
+                    batch.add(mesh.geometry, mesh.matrix, white);
+                    casts = casts || mesh.castShadow;
+                    group.remove(mesh);
+                    mesh.geometry.dispose();
+                }
+
+                const merged = batch.build(material, { castShadow: casts, receiveShadow: true });
+                group.add(merged);
+            }
+        }
+    }
+
+    // Burnt-out look after the tank is knocked out.
+    setDestroyed() {
+        const burnt = new THREE.Color(0x24211d);
+        for (const material of [this.paint, this.paintDark, this.castSteel, this.canvas, this.rubber]) {
+            material.color.lerp(burnt, 0.82);
+            material.roughness = 1;
+        }
+        this.muzzleFlash.visible = false;
+        this.speed = 0;
     }
 
     // -----------------------------------------------------------------
@@ -72,21 +140,23 @@ export class Tank3D {
         const paintTexture = this.makeNoiseTexture(256, 18);
         if (paintTexture) paintTexture.repeat.set(2, 2);
 
+        const scheme = PAINT_SCHEMES[this.options.paint] || PAINT_SCHEMES.green;
+
         this.paint = new THREE.MeshStandardMaterial({
-            color: 0x4f5c3d,
+            color: scheme.paint,
             map: paintTexture,
             roughness: 0.82,
             metalness: 0.08
         });
 
         this.paintDark = new THREE.MeshStandardMaterial({
-            color: 0x3a4630,
+            color: scheme.dark,
             roughness: 0.86,
             metalness: 0.08
         });
 
         this.castSteel = new THREE.MeshStandardMaterial({
-            color: 0x4b5839,
+            color: scheme.cast,
             map: this.makeNoiseTexture(256, 30),
             roughness: 0.9,
             metalness: 0.06
@@ -137,6 +207,14 @@ export class Tank3D {
     makeNoiseTexture(size, spread) {
         if (typeof document === "undefined") return null;
 
+        const key = `${size}:${spread}`;
+        if (noiseTextureCache.has(key)) return noiseTextureCache.get(key).clone();
+        const made = this.buildNoiseTexture(size, spread);
+        if (made) noiseTextureCache.set(key, made);
+        return made;
+    }
+
+    buildNoiseTexture(size, spread) {
         const canvas = document.createElement("canvas");
         if (!canvas || !canvas.getContext) return null;
         canvas.width = size;
@@ -782,8 +860,12 @@ export class Tank3D {
         this.muzzleFlash.position.set(0, 0, this.muzzleZ + 0.02);
         this.muzzleFlash.visible = false;
 
-        this.flashLight = new THREE.PointLight(0xff8a22, 0, 14);
-        this.muzzleFlash.add(this.flashLight);
+        if (this.options.light) {
+            this.flashLight = new THREE.PointLight(0xff8a22, 0, 14);
+            this.muzzleFlash.add(this.flashLight);
+        } else {
+            this.flashLight = { intensity: 0 };
+        }
 
         this.flashTime = 0;
     }

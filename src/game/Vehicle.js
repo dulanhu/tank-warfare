@@ -1,0 +1,491 @@
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
+import { Tank3D } from "../entities/Tank3D.js";
+import { resolveCircle } from "../systems/Collision.js";
+import { SHELL_TYPES, RELOAD_TIME } from "../weapons/Ballistics.js";
+import { MODULES, EXTERNAL_MODULES } from "../combat/T54Armor.js";
+import { Driveline, GROUND } from "./Driveline.js";
+
+// One T-54 in the match: its model, engine, turret, gun, ammunition and
+// the condition of every part and crew member. The player, bots and
+// other players' tanks all use this class; only who sets `controls`
+// differs.
+
+const TURRET_SPEED = THREE.MathUtils.degToRad(16);  // electric drive
+const MANUAL_TURRET_SPEED = THREE.MathUtils.degToRad(4);
+const GUN_SPEED = THREE.MathUtils.degToRad(4.5);
+
+const PIVOT_TURN_RATE = 0.36;   // rad/s turning on the spot
+const DRIVING_TURN_RATE = 0.55; // rad/s at speed
+
+const TANK_COLLISION_RADIUS = 1.9;
+const TANK_COLLISION_OFFSETS = [-1.6, 0, 1.6];
+const TANK_HALF_LENGTH = 2.6;
+const TANK_HALF_WIDTH = 1.7;
+const TILT_SMOOTHING = 8;
+const WALL_STOP_THRESHOLD = 0.7;
+
+// Parts the crew can patch up in the field, and how long it takes.
+const REPAIRABLE = ["engine", "transmission", "trackL", "trackR", "barrel", "breech", "turretDrive"];
+const REPAIR_TIME = 14;
+
+const ALL_MODULES = [...MODULES, ...EXTERNAL_MODULES];
+
+let nextId = 1;
+
+export class Vehicle {
+    constructor(match, options) {
+        this.match = match;
+        this.world = match.world;
+        this.id = options.id || `v${nextId++}`;
+        this.name = options.name || "T-54";
+        this.team = options.team || 0;
+        this.isPlayer = !!options.isPlayer;
+        this.isRemote = !!options.isRemote;
+
+        this.tank = new Tank3D(match.world.scene, {
+            paint: options.paint || (this.team === 0 ? "green" : "sand"),
+            light: this.isPlayer
+        });
+
+        this.hull = this.tank.hull;
+        this.hull.position.set(options.x || 0, 0, options.z || 0);
+        this.hull.rotation.y = options.yaw || 0;
+        this.hull.position.y = this.world.getHeightAt(this.hull.position.x, this.hull.position.z);
+
+        this.drive = new Driveline();
+        this.turretYaw = 0;
+        this.gunElevation = 0;
+
+        this.controls = {
+            throttle: 0,
+            steer: 0,
+            fire: false,
+            aimPoint: null
+        };
+
+        // Weapons.
+        this.selectedShell = SHELL_TYPES[0];
+        this.ammo = Object.fromEntries(SHELL_TYPES.map(s => [s.id, s.ammo]));
+        this.loadedShell = null;
+        this.loadingShell = SHELL_TYPES[0];
+        this.ammo[this.loadingShell.id] -= 1;
+        this.reloadTimer = 3;
+        this.reloadTime = RELOAD_TIME;
+
+        // Parts and crew, hp out of 100.
+        this.modules = {};
+        for (const m of ALL_MODULES) {
+            this.modules[m.id] = {
+                id: m.id,
+                name: m.name,
+                crew: !!m.crew,
+                ammo: !!m.ammo,
+                fuel: !!m.fuel,
+                hp: 100,
+                repair: 0
+            };
+        }
+
+        this.alive = true;
+        this.fire = 0;          // seconds left burning
+        this.destroyedBy = null;
+        this.lastHitBy = null;
+        this.frameCache = { stamp: -1 };
+        this.kills = 0;
+    }
+
+    // ------------------------------------------------------------------
+    // Frames for the armour model, refreshed at most once per update.
+
+    frames() {
+        const stamp = this.match.frameStamp;
+        if (this.frameCache.stamp === stamp) return this.frameCache.frames;
+
+        this.hull.updateMatrixWorld(true);
+        const make = object => {
+            const matrix = object.matrixWorld.clone();
+            return {
+                matrix,
+                inverse: matrix.clone().invert(),
+                normalMatrix: new THREE.Matrix3().getNormalMatrix(matrix)
+            };
+        };
+
+        const frames = {
+            hull: make(this.tank.hull),
+            turret: make(this.tank.turret),
+            gun: make(this.tank.gun),
+            barrel: make(this.tank.barrel)
+        };
+
+        this.frameCache = { stamp, frames };
+        return frames;
+    }
+
+    get position() {
+        return this.hull.position;
+    }
+
+    get speed() {
+        return this.drive.speed;
+    }
+
+    // Centre of the tank for distance checks.
+    get centre() {
+        return this.hull.position.clone().add(new THREE.Vector3(0, 1.3, 0));
+    }
+
+    // ------------------------------------------------------------------
+    // Crew and parts
+
+    crewAlive(id) {
+        return this.modules[id].hp > 0;
+    }
+
+    get crewCount() {
+        return ["driver", "gunner", "commander", "loader"].filter(id => this.crewAlive(id)).length;
+    }
+
+    working(id) {
+        return this.modules[id].hp > 0;
+    }
+
+    // Applies damage and notes what changed in the hit report.
+    damageModule(id, amount, report) {
+        const module = this.modules[id];
+        if (!module || module.hp <= 0 || !this.alive) return;
+
+        const before = module.hp;
+        module.hp = Math.max(0, module.hp - amount);
+        module.repair = 0;
+
+        let state = null;
+        if (module.hp <= 0) state = module.crew ? "knocked out" : "destroyed";
+        else if (before >= 50 && module.hp < 50 && !module.crew) state = "damaged";
+        else if (module.crew && before - module.hp >= 20) state = "wounded";
+
+        if (state && report) {
+            const existing = report.events.find(e => e.id === id);
+            if (existing) existing.state = state;
+            else report.events.push({ id, name: module.name, state, crew: module.crew });
+        }
+
+        // One roll per shell for the ammunition and the fuel.
+        if (module.ammo && amount >= 25 && !(report && report.ammoRolled)) {
+            if (report) report.ammoRolled = true;
+            this.ammoHit(report, module.hp <= 0 ? 0.6 : 0.25);
+        }
+
+        if (module.fuel && amount >= 20 && !this.fire && !(report && report.fuelRolled)) {
+            if (report) report.fuelRolled = true;
+            if (Math.random() >= 0.3) return;
+            this.fire = 12;
+            if (report) report.events.push({ id: "fire", name: "Fire", state: "started" });
+        }
+    }
+
+    ammoHit(report, chance, random = Math.random) {
+        if (!this.alive || this.detonated) return;
+        if (random() < chance) {
+            this.detonated = true;
+            if (report) {
+                report.events.push({ id: "ammoDetonation", name: "Ammunition", state: "detonated" });
+                report.destroyed = true;
+            }
+        }
+    }
+
+    // Called after a hit has been worked out. Returns true if this hit
+    // knocked the tank out.
+    afterHit(report, attacker) {
+        if (!this.alive) return false;
+        this.lastHitBy = attacker || this.lastHitBy;
+
+        if (this.detonated || this.crewCount < 2) {
+            this.destroy(attacker, this.detonated ? "ammunition detonation" : "crew knocked out");
+            report.destroyed = true;
+            return true;
+        }
+        return false;
+    }
+
+    destroy(attacker, cause) {
+        if (!this.alive) return;
+        this.alive = false;
+        this.destroyedBy = attacker || this.lastHitBy;
+        this.destroyCause = cause;
+        this.drive.speed = 0;
+        this.tank.setDestroyed();
+        this.match.onVehicleDestroyed(this, this.destroyedBy, cause);
+    }
+
+    // ------------------------------------------------------------------
+    // Update
+
+    update(dt) {
+        if (!this.alive) {
+            this.tank.speed = 0;
+            this.tank.update(dt);
+            return;
+        }
+
+        this.updateRepairs(dt);
+        this.updateFire(dt);
+        if (!this.alive) return;
+
+        this.updateMovement(dt);
+        this.updateTurret(dt);
+        this.updateReload(dt);
+
+        if (this.controls.fire) {
+            this.controls.fire = false;
+            this.tryFire();
+        }
+
+        this.tank.update(dt);
+    }
+
+    updateRepairs(dt) {
+        for (const id of REPAIRABLE) {
+            const module = this.modules[id];
+            if (module.hp > 0) continue;
+            module.repair += dt;
+            if (module.repair >= REPAIR_TIME) {
+                module.hp = 35;
+                module.repair = 0;
+                this.match.onRepaired?.(this, module);
+            }
+        }
+    }
+
+    updateFire(dt) {
+        if (this.fire <= 0) return;
+        this.fire = Math.max(0, this.fire - dt);
+        for (const id of ["driver", "gunner", "commander", "loader"]) {
+            if (this.modules[id].hp > 0) this.modules[id].hp = Math.max(0, this.modules[id].hp - dt * 4);
+        }
+        this.modules.engine.hp = Math.max(0, this.modules.engine.hp - dt * 6);
+        if (this.crewCount < 2) this.destroy(this.lastHitBy, "fire");
+    }
+
+    groundAt(x, z) {
+        const terrain = this.world.terrain;
+        if (!terrain) return GROUND.dirt;
+        if (terrain.roadDistance(x, z) < 4.2) return GROUND.road;
+        const masks = terrain.getMasks(x, z);
+        if (masks.dune > 0.45) return GROUND.sand;
+        if (masks.rock > 0.5) return GROUND.rock;
+        return GROUND.dirt;
+    }
+
+    updateMovement(dt) {
+        const hull = this.hull;
+        const drive = this.drive;
+
+        // Engine damage cuts power; a broken track, gearbox or a missing
+        // driver stops the tank driving.
+        const engine = this.modules.engine.hp;
+        drive.powerFactor = engine <= 0 ? 0 : engine < 50 ? 0.55 : 1;
+        const tracksOk = this.working("trackL") && this.working("trackR");
+        drive.canDrive = tracksOk && this.working("transmission") && this.crewAlive("driver") && engine > 0;
+
+        const throttle = drive.canDrive ? this.controls.throttle : 0;
+        const steer = this.crewAlive("driver") && engine > 0 ? this.controls.steer : 0;
+
+        const ground = this.groundAt(hull.position.x, hull.position.z);
+        const slope = Math.sin(-hull.rotation.x);
+        drive.update(dt, throttle, slope, Math.abs(steer), ground);
+
+        // Tracked steering. With one track broken the tank can only
+        // slew round on the other one, slowly.
+        let turnRate = 0;
+        if (steer !== 0) {
+            const moving = Math.min(1, Math.abs(drive.speed) / 4);
+            turnRate = THREE.MathUtils.lerp(PIVOT_TURN_RATE, DRIVING_TURN_RATE, moving) * ground.steer;
+            if (!tracksOk) turnRate = this.working("trackL") || this.working("trackR") ? 0.12 : 0;
+            if (!this.working("transmission")) turnRate = 0;
+        }
+        const reverseSteer = drive.speed < -0.3 ? -1 : 1;
+        hull.rotation.y -= steer * turnRate * reverseSteer * dt;
+
+        const forward = new THREE.Vector3(Math.sin(hull.rotation.y), 0, Math.cos(hull.rotation.y));
+        const before = hull.position.clone();
+        const intended = Math.abs(drive.speed) * dt;
+
+        hull.position.addScaledVector(forward, drive.speed * dt);
+
+        if (this.resolveCollisions(forward) && intended > 1e-5) {
+            const moved = hull.position.clone().sub(before);
+            moved.y = 0;
+            const blocked = THREE.MathUtils.clamp(1 - moved.length() / intended, 0, 1);
+            if (blocked > WALL_STOP_THRESHOLD) drive.speed = 0;
+            else drive.speed *= 1 - Math.min(1, blocked * 3 * dt);
+        }
+
+        const limit = this.world.mapLimit;
+        hull.position.x = THREE.MathUtils.clamp(hull.position.x, -limit, limit);
+        hull.position.z = THREE.MathUtils.clamp(hull.position.z, -limit, limit);
+
+        this.tank.speed = Math.abs(drive.speed) > 0.1 ? drive.speed : steer * turnRate * 2;
+        this.updateTilt(forward, dt);
+    }
+
+    resolveCollisions(forward) {
+        const hull = this.hull;
+        let collided = false;
+
+        for (let pass = 0; pass < 3; pass++) {
+            let pushed = false;
+
+            for (const offset of TANK_COLLISION_OFFSETS) {
+                const cx = hull.position.x + forward.x * offset;
+                const cz = hull.position.z + forward.z * offset;
+                const push = resolveCircle(this.world.colliders, cx, cz, TANK_COLLISION_RADIUS);
+
+                if (push.hit) {
+                    hull.position.x += push.x;
+                    hull.position.z += push.z;
+                    pushed = collided = true;
+                }
+            }
+
+            // Other tanks.
+            for (const other of this.match.vehicles) {
+                if (other === this) continue;
+                const dx = hull.position.x - other.hull.position.x;
+                const dz = hull.position.z - other.hull.position.z;
+                const distance = Math.hypot(dx, dz);
+                const min = 3.6;
+                if (distance < min && distance > 1e-4) {
+                    const push = (min - distance) * (other.alive ? 0.5 : 1);
+                    hull.position.x += dx / distance * push;
+                    hull.position.z += dz / distance * push;
+                    pushed = collided = true;
+                }
+            }
+
+            if (!pushed) break;
+        }
+
+        return collided;
+    }
+
+    updateTilt(forward, dt) {
+        const hull = this.hull;
+        const p = hull.position;
+        const height = (x, z) => this.world.getHeightAt(x, z);
+        const side = new THREE.Vector3(forward.z, 0, -forward.x);
+
+        const front = height(p.x + forward.x * TANK_HALF_LENGTH, p.z + forward.z * TANK_HALF_LENGTH);
+        const back = height(p.x - forward.x * TANK_HALF_LENGTH, p.z - forward.z * TANK_HALF_LENGTH);
+        const sideA = height(p.x + side.x * TANK_HALF_WIDTH, p.z + side.z * TANK_HALF_WIDTH);
+        const sideB = height(p.x - side.x * TANK_HALF_WIDTH, p.z - side.z * TANK_HALF_WIDTH);
+        const centre = height(p.x, p.z);
+
+        const targetPitch = -Math.atan2(front - back, TANK_HALF_LENGTH * 2);
+        const targetRoll = Math.atan2(sideA - sideB, TANK_HALF_WIDTH * 2);
+        const smoothing = 1 - Math.exp(-TILT_SMOOTHING * dt);
+
+        hull.rotation.x += (targetPitch - hull.rotation.x) * smoothing;
+        hull.rotation.z += (targetRoll - hull.rotation.z) * smoothing;
+        p.y = Math.max(centre, (front + back + sideA + sideB) / 4);
+    }
+
+    updateTurret(dt) {
+        const aim = this.controls.aimPoint;
+        if (!aim || !this.crewAlive("gunner")) return;
+
+        const pivot = new THREE.Vector3();
+        this.tank.gun.getWorldPosition(pivot);
+        const hullQuaternion = new THREE.Quaternion();
+        this.hull.getWorldQuaternion(hullQuaternion);
+        const local = aim.clone().sub(pivot).applyQuaternion(hullQuaternion.invert());
+
+        const desiredYaw = Math.atan2(local.x, local.z);
+        const desiredElevation = Math.atan2(local.y, Math.hypot(local.x, local.z));
+
+        const traverse = this.working("turretDrive") && this.modules.engine.hp > 0
+            ? TURRET_SPEED : MANUAL_TURRET_SPEED;
+
+        this.turretYaw = angleTowards(this.turretYaw, desiredYaw, traverse * dt);
+        const clamped = THREE.MathUtils.clamp(desiredElevation, this.tank.minGunElevation, this.tank.maxGunElevation);
+        this.gunElevation = angleTowards(this.gunElevation, clamped, GUN_SPEED * dt);
+
+        this.tank.turret.rotation.y = this.turretYaw;
+        this.tank.setGunElevation(this.gunElevation);
+    }
+
+    // ------------------------------------------------------------------
+    // Weapons
+
+    get canFire() {
+        return this.alive && !!this.loadedShell && this.working("barrel") &&
+            this.working("breech") && this.crewAlive("gunner");
+    }
+
+    selectShell(index) {
+        const shell = SHELL_TYPES[index];
+        if (!shell || shell === this.selectedShell) return;
+        this.selectedShell = shell;
+
+        if (this.loadedShell && this.loadedShell !== shell && this.ammo[shell.id] > 0) {
+            this.ammo[this.loadedShell.id] += 1;
+            this.loadedShell = null;
+            this.startReload();
+        }
+    }
+
+    startReload() {
+        const shell = this.ammo[this.selectedShell.id] > 0
+            ? this.selectedShell
+            : SHELL_TYPES.find(s => this.ammo[s.id] > 0);
+
+        if (!shell) {
+            this.loadingShell = null;
+            return;
+        }
+
+        this.ammo[shell.id] -= 1;
+        this.loadingShell = shell;
+        // Without the loader, the commander loads, more slowly.
+        this.reloadTime = this.crewAlive("loader") ? RELOAD_TIME : RELOAD_TIME * 1.6;
+        this.reloadTimer = this.reloadTime;
+    }
+
+    updateReload(dt) {
+        if (!this.loadingShell) return;
+        if (!this.crewAlive("loader") && !this.crewAlive("commander")) return;
+
+        this.reloadTimer = Math.max(0, this.reloadTimer - dt);
+        if (this.reloadTimer === 0) {
+            this.loadedShell = this.loadingShell;
+            this.loadingShell = null;
+        }
+    }
+
+    tryFire() {
+        if (!this.canFire) return false;
+        const shell = this.loadedShell;
+        this.loadedShell = null;
+
+        const start = this.tank.getMuzzlePosition();
+        const direction = this.tank.getShotDirection();
+        this.match.spawnShell(this, shell, start, direction);
+
+        this.tank.fireEffect();
+        this.hull.rotation.x -= 0.03;
+        this.startReload();
+        return true;
+    }
+
+    // ------------------------------------------------------------------
+
+    dispose() {
+        this.world.scene.remove(this.hull);
+    }
+}
+
+function angleTowards(current, target, maxStep) {
+    const difference = Math.atan2(Math.sin(target - current), Math.cos(target - current));
+    return current + THREE.MathUtils.clamp(difference, -maxStep, maxStep);
+}
