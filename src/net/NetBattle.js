@@ -43,7 +43,23 @@ export class NetBattle {
             else if (owner === session.player) this.lobby.send({ t: "fire", s: shell.id, p: message.p, d: message.d });
         });
 
-        if (!this.isHost) return;
+        if (!this.isHost) {
+            // Field actions are the host's call: ask for them.
+            match.on("actionRequest", (vehicle, name, target) => {
+                if (vehicle === session.player) this.lobby.send({ t: "act", a: name, v: target ? target.id : null });
+            });
+            return;
+        }
+
+        // Towing and field actions, so everyone sees the cable and pop-ups.
+        const ids = (...vs) => vs.map(v => v ? v.id : null);
+        match.on("towRequest", (a, b) => this.lobby.broadcast({ t: "tow", k: "request", v: ids(a, b) }));
+        match.on("towDeclined", (a, b) => this.lobby.broadcast({ t: "tow", k: "declined", v: ids(a, b) }));
+        match.on("towStart", (a, b) => this.lobby.broadcast({ t: "tow", k: "start", v: ids(a, b) }));
+        match.on("towEnd", (a, b, reason) => this.lobby.broadcast({ t: "tow", k: "end", v: ids(a, b), r: reason }));
+        for (const n of ["action", "actionDone", "actionCancelled"]) {
+            match.on(n, (vehicle, name) => this.lobby.broadcast({ t: "act", n, v: vehicle.id, a: name }));
+        }
 
         match.on("hit", (report, point, attacker, target) => {
             const r = { ...report, target: target.id, shell: report.shell.id };
@@ -109,6 +125,9 @@ export class NetBattle {
             vehicle.justFired = 3;
             vehicle.tank.fireEffect();
             this.session.match.spawnShell(vehicle, shellById(message.s), start, direction);
+        } else if (message.t === "act" && ["ext", "crew", "tow", "towAccept", "towEnd"].includes(message.a)) {
+            const target = typeof message.v === "string" ? this.vehicle(message.v) : null;
+            vehicle.applyAction(message.a, target);
         }
     }
 
@@ -169,6 +188,23 @@ export class NetBattle {
                 const vehicle = this.vehicle(message.v);
                 if (!vehicle || !vehicle.alive) return;
                 vehicle.destroy(message.a ? this.vehicle(message.a) : null, message.c);
+                break;
+            }
+            case "tow": {
+                if (!Array.isArray(message.v)) return;
+                const [a, b] = message.v.map(id => this.vehicle(id));
+                if (!a || !b) return;
+                if (message.k === "start") match.linkTow(a, b);
+                else if (message.k === "end") match.unlinkTow(a, message.r);
+                else if (message.k === "request") match.emit("towRequest", a, b);
+                else if (message.k === "declined") match.emit("towDeclined", a, b);
+                break;
+            }
+            case "act": {
+                const vehicle = this.vehicle(message.v);
+                if (vehicle && ["action", "actionDone", "actionCancelled"].includes(message.n)) {
+                    match.emit(message.n, vehicle, message.a);
+                }
                 break;
             }
             case "ev": {

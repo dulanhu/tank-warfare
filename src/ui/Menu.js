@@ -17,14 +17,19 @@ export const TIPS = [
 ];
 
 export const CONTROLS = [
-    ["Mouse", "Aim (turret follows)"],
-    ["Left click / Space", "Fire"],
+    ["Mouse", "Aim (turret and machine gun follow)"],
+    ["Left click", "Fire the main gun"],
+    ["Space (hold)", "Fire the roof machine gun"],
     ["Shift", "Gunner's sight on or off"],
     ["Right click", "Sight: change zoom. Outside: hold to zoom"],
-    ["Mouse wheel", "Camera distance"],
+    ["Mouse wheel", "Sight: set the range. Outside: camera distance"],
+    ["R", "Rangefinder: measure the distance to what you aim at"],
     ["W / S", "Forward / brake and reverse"],
     ["A / D", "Turn"],
     ["1 / 2", "Armour-piercing / high-explosive shell"],
+    ["6", "Fire extinguisher, when your tank is burning"],
+    ["0", "Ask a teammate close by for a tow, agree to one, or let go"],
+    ["=", "New crew, inside a capture point your team holds"],
     ["C (hold)", "Look around without moving the gun"],
     ["Esc", "Pause"]
 ];

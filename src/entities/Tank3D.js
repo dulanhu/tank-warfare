@@ -771,6 +771,16 @@ export class Tank3D {
         this.box(dshk, 0.1, 0.12, 0.4, this.darkMetal, 0, 0, -0.05);
         this.box(dshk, 0.12, 0.16, 0.18, this.paintDark, -0.1, -0.06, 0.0);
         this.cylinderZ(dshk, 0.04, 0.04, 0.06, this.darkMetal, 0, 0, 0.95, 10);
+        // The ring turns and the gun tips up and down to follow the aim.
+        this.mgRing = loader;
+        this.mg = dshk;
+        this.mgFlashMesh = new THREE.Mesh(
+            new THREE.ConeGeometry(0.06, 0.32, 6).rotateX(Math.PI / 2).translate(0, 0, 1.16),
+            new THREE.MeshBasicMaterial({ color: 0xffc061, transparent: true, opacity: 0.9 })
+        );
+        this.mgFlashMesh.visible = false;
+        dshk.add(this.mgFlashMesh);
+        this.mgFlashTime = 0;
 
         // Hand rails around the turret sides.
         for (const side of [-1, 1]) {
@@ -902,6 +912,12 @@ export class Tank3D {
         return direction.applyQuaternion(quaternion).normalize();
     }
 
+    mgFlash() {
+        this.mgFlashMesh.visible = true;
+        this.mgFlashMesh.rotation.z = Math.random() * Math.PI;
+        this.mgFlashTime = 0.04;
+    }
+
     fireEffect() {
         this.muzzleFlash.visible = true;
         this.flashLight.intensity = 10;
@@ -934,6 +950,11 @@ export class Tank3D {
             this.recoil = Math.max(0, this.recoil - deltaTime * 1.4);
         }
         this.barrel.position.z = -0.3 * Math.pow(this.recoil || 0, 1.5);
+
+        if (this.mgFlashTime > 0) {
+            this.mgFlashTime -= deltaTime;
+            if (this.mgFlashTime <= 0) this.mgFlashMesh.visible = false;
+        }
 
         if (this.flashTime > 0) {
             this.flashTime -= deltaTime;

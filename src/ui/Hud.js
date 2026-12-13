@@ -7,6 +7,16 @@ const AMBER = "#ffb34c";
 const WHITE = "rgba(255,255,255,0.92)";
 const SIGHT_INK = "rgba(20, 24, 18, 0.9)";
 
+// Our own simple icons for the action bar.
+const svg = body => `<svg class="slot-icon" viewBox="0 0 40 40">${body}</svg>`;
+const ICONS = {
+    ap: svg(`<path d="M8 23h20l6-3-6-3H8z" fill="#c9b68a"/><path d="M28 17l6 3-6 3z" fill="#3b3a36"/><rect x="12" y="17" width="2.5" height="6" fill="#b4693c"/><rect x="5" y="17.5" width="3" height="5" fill="#8a7a58"/>`),
+    he: svg(`<path d="M8 23h18c4 0 8-1.5 8-3s-4-3-8-3H8z" fill="#7d8a66"/><rect x="20" y="17" width="2.5" height="6" fill="#e2c443"/><rect x="5" y="17.5" width="3" height="5" fill="#8a7a58"/>`),
+    ext: svg(`<rect x="14" y="12" width="11" height="22" rx="4" fill="#c8392f"/><rect x="16" y="8" width="7" height="5" fill="#555"/><path d="M23 9h7l2 4" stroke="#555" stroke-width="2" fill="none"/><rect x="14" y="18" width="11" height="3" fill="#f2e6c8"/>`),
+    tow: svg(`<path d="M6 26h8M26 26h8" stroke="#c9c2ae" stroke-width="3"/><circle cx="17" cy="26" r="3.5" stroke="#c9c2ae" stroke-width="2.5" fill="none"/><circle cx="23" cy="26" r="3.5" stroke="#c9c2ae" stroke-width="2.5" fill="none"/><path d="M20 8v8a4 4 0 1 1-4 4" stroke="#c9c2ae" stroke-width="2.5" fill="none"/>`),
+    crew: svg(`<circle cx="17" cy="13" r="5" fill="#c9c2ae"/><path d="M8 32c0-6 4-10 9-10s9 4 9 10z" fill="#c9c2ae"/><path d="M29 14v10M24 19h10" stroke="#8fe0a0" stroke-width="3"/>`)
+};
+
 export class Hud {
     constructor() {
         this.canvas = document.createElement("canvas");
@@ -33,8 +43,8 @@ export class Hud {
         this.help = document.createElement("div");
         this.help.id = "controls-help";
         this.help.innerHTML =
-            "CLICK TO PLAY · MOUSE AIM · LMB FIRE · SHIFT SIGHT · RMB ZOOM · " +
-            "WHEEL CAMERA DISTANCE · WASD DRIVE · 1 / 2 SHELL · C FREE LOOK · ESC MENU";
+            "CLICK TO PLAY · MOUSE AIM · LMB FIRE · SPACE MACHINE GUN · SHIFT SIGHT · RMB ZOOM · R RANGEFINDER · " +
+            "WHEEL CAMERA / SIGHT RANGE · WASD DRIVE · 1 / 2 SHELL · 6 EXTINGUISHER · 0 TOW · = NEW CREW · C FREE LOOK · ESC MENU";
         document.body.appendChild(this.help);
 
         this.speedEl = document.getElementById("speed");
@@ -89,6 +99,7 @@ export class Hud {
         }
 
         this.drawGunMarker(ctx, cw, ch, state);
+        this.drawRangefinder(ctx, cw, ch, state);
         this.updatePanel(state);
     }
 
@@ -187,41 +198,74 @@ export class Hud {
         ctx.closePath();
         ctx.fill();
 
-        // Range scale for the loaded shell. Put the mark for the target's
-        // range on the target; the shell drops onto it.
+        // Range drum: the scale turns past a fixed index as you set the
+        // range with the mouse wheel. The gun is raised to match, so the
+        // aiming wedge is where the shell lands at that range.
         const shell = state.loadedShell || state.selectedShell;
-        const scaleX = cx - 60;
-
+        const range = state.range ?? 0;
+        const drumX = cx - radius * 0.74;
+        const drumH = Math.min(220, radius * 1.1);
+        const pxPerMetre = 0.11;
+        ctx.save();
         ctx.beginPath();
-        ctx.moveTo(scaleX, cy);
-        ctx.lineTo(scaleX, cy + ballisticsAt(shell, 2000).angle * pxPerRad);
-        ctx.stroke();
-
+        ctx.rect(drumX - 22, cy - drumH / 2, 44, drumH);
+        ctx.clip();
+        ctx.fillStyle = "rgba(235, 228, 205, 0.55)";
+        ctx.fillRect(drumX - 22, cy - drumH / 2, 44, drumH);
+        ctx.strokeStyle = SIGHT_INK;
+        ctx.fillStyle = SIGHT_INK;
+        ctx.lineWidth = 1.2;
         ctx.font = "600 12px Arial";
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
-
-        let lastLabelY = -Infinity;
-
-        for (let range = 200; range <= 2000; range += 200) {
-            const y = cy + ballisticsAt(shell, range).angle * pxPerRad;
-            const major = range % 400 === 0;
-
+        for (let r = 0; r <= 3000; r += 100) {
+            const y = cy + (r - range) * pxPerMetre * -1;
+            if (y < cy - drumH / 2 - 10 || y > cy + drumH / 2 + 10) continue;
+            const major = r % 500 === 0;
             ctx.beginPath();
-            ctx.moveTo(scaleX, y);
-            ctx.lineTo(scaleX + (major ? 12 : 6), y);
+            ctx.moveTo(drumX + 4, y);
+            ctx.lineTo(drumX + (major ? 18 : 11), y);
             ctx.stroke();
-
-            // At low zoom the marks crowd together; skip labels that would
-            // overlap the one above.
-            if (major && y - lastLabelY >= 13) {
-                ctx.fillText(String(range / 100), scaleX - 5, y);
-                lastLabelY = y;
-            }
+            if (r % 200 === 0 || major) ctx.fillText(String(r / 100), drumX + 1, y);
         }
-
+        ctx.restore();
+        // Fixed index on the drum.
+        ctx.strokeStyle = SIGHT_INK;
+        ctx.fillStyle = SIGHT_INK;
+        ctx.strokeRect(drumX - 22, cy - drumH / 2, 44, drumH);
+        ctx.beginPath();
+        ctx.moveTo(drumX + 22, cy);
+        ctx.lineTo(drumX + 32, cy - 6);
+        ctx.lineTo(drumX + 32, cy + 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(drumX - 22, cy);
+        ctx.lineTo(drumX + 22, cy);
+        ctx.stroke();
+        ctx.font = "700 12px Arial";
         ctx.textAlign = "center";
-        ctx.fillText(shell.id, scaleX, cy - 14);
+        ctx.fillText(shell.id, drumX, cy - drumH / 2 - 12);
+
+        // Stadia marks above the centre: a 2.3 m tall tank fills the gap
+        // to the matching mark at 400, 800 and 1200 m.
+        ctx.lineWidth = 1.2;
+        ctx.textAlign = "left";
+        ctx.font = "600 10px Arial";
+        const stadiaX = cx + 46;
+        ctx.beginPath();
+        ctx.moveTo(stadiaX, cy);
+        ctx.lineTo(stadiaX + 10, cy);
+        ctx.stroke();
+        for (const [metres, label] of [[400, "4"], [800, "8"], [1200, "12"]]) {
+            const y = cy - (2.3 / metres) * pxPerRad;
+            if (cy - y < 4) continue;
+            ctx.beginPath();
+            ctx.moveTo(stadiaX, y);
+            ctx.lineTo(stadiaX + 10, y);
+            ctx.stroke();
+            ctx.fillText(label, stadiaX + 13, y);
+        }
 
         ctx.restore();
 
@@ -231,6 +275,41 @@ export class Hud {
         ctx.font = "600 13px Arial";
         ctx.textAlign = "center";
         ctx.fillText(`${state.zoom}x`, cx, Math.max(16, cy - radius - 10));
+        // Range readouts sit to the right of the aiming mark, clear of
+        // the ammo bar below the eyepiece.
+        ctx.textAlign = "left";
+        ctx.fillText(`RANGE SET ${Math.round(range)} m`, cx + radius * 0.42, cy + radius * 0.3);
+        ctx.font = "500 11px Arial";
+        ctx.fillText("wheel to change", cx + radius * 0.42, cy + radius * 0.3 + 15);
+        ctx.restore();
+    }
+
+    // Laser-style rangefinder readout (R), in both views.
+    drawRangefinder(ctx, w, h, state) {
+        const rf = state.rangefinder;
+        if (!rf) return;
+        let text = null;
+        if (rf.measuring > 0) text = "MEASURING…";
+        else if (rf.shown > 0) text = rf.value >= 0 ? `DISTANCE ${rf.value} m` : "NO READING";
+        const sight = state.mode === "sight";
+        const radius = Math.min(w, h) * 0.46;
+        const x = sight ? w / 2 + radius * 0.42 : w / 2;
+        const y = sight ? h / 2 + radius * 0.3 + 38 : h / 2 + 48;
+        ctx.save();
+        ctx.textAlign = sight ? "left" : "center";
+        ctx.textBaseline = "middle";
+        if (text) {
+            ctx.font = "700 15px Arial";
+            ctx.fillStyle = sight ? "rgba(255, 90, 60, 0.95)" : "rgba(255, 220, 160, 0.95)";
+            ctx.shadowColor = "rgba(0,0,0,0.9)";
+            ctx.shadowBlur = 3;
+            ctx.fillText(text, x, y);
+        }
+        if (rf.cooldown > 0 && rf.measuring <= 0) {
+            ctx.font = "600 11px Arial";
+            ctx.fillStyle = "rgba(220, 210, 180, 0.8)";
+            ctx.fillText(`R ready in ${Math.ceil(rf.cooldown)} s`, x, y + 17);
+        }
         ctx.restore();
     }
 
@@ -267,22 +346,47 @@ export class Hud {
     }
 
     updatePanel(state) {
+        const v = state.vehicle;
         const loaded = state.loadedShell;
         const status = state.reloadFraction > 0
-            ? `LOADING ${state.reloadSeconds.toFixed(1)} s`
-            : "READY";
+            ? `Loading ${state.reloadSeconds.toFixed(1)} s`
+            : loaded ? "Ready" : "Empty";
 
-        const rows = SHELL_TYPES.map((shell, i) => {
-            const selected = shell === state.selectedShell;
-            return `<div class="shell-row${selected ? " selected" : ""}">
-                <span class="key">${i + 1}</span>
-                <span class="name">${shell.label}</span>
-                <span class="count">${state.ammo[shell.id]}</span>
-            </div>`;
+        const slot = (key, icon, count, classes, fill = 0, title = "") =>
+            `<div class="slot ${classes}" title="${title}"><span class="slot-key">${key}</span>${icon}` +
+            (count !== null ? `<span class="slot-count">${count}</span>` : "") +
+            (fill > 0 ? `<span class="slot-fill" style="height:${Math.round(fill * 100)}%"></span>` : "") + `</div>`;
+
+        const shells = SHELL_TYPES.map((shell, i) => {
+            const classes = [shell === state.selectedShell ? "selected" : "", shell === loaded ? "loaded" : ""].join(" ");
+            const fill = shell === state.selectedShell ? state.reloadFraction : 0;
+            return slot(i + 1, shell.explosive ? ICONS.he : ICONS.ap, state.ammo[shell.id], classes, fill, shell.label);
         }).join("");
 
-        const html = `${rows}
-            <div class="shell-status">${loaded ? loaded.id : "EMPTY"} · ${status}</div>`;
+        let actions = "";
+        if (v) {
+            const a = v.actions;
+            const burning = v.fire > 0;
+            const extClasses = a.extTimer > 0 ? "active" : burning && a.extCd <= 0 ? "ready alert" : "off";
+            actions += slot(6, ICONS.ext, a.extCd > 0 && a.extTimer <= 0 ? `${Math.ceil(a.extCd)}` : null, extClasses,
+                a.extTimer > 0 ? a.extTimer / 2.5 : a.extCd > 0 ? a.extCd / 30 : 0, "Fire extinguisher");
+            const towClasses = state.towing ? "active" : state.towOffer ? "ready alert" : state.nearTeammate ? "ready" : "off";
+            actions += slot(0, ICONS.tow, null, towClasses, 0, "Tow a teammate");
+            const crewClasses = a.crewTimer > 0 ? "active" : state.canRefillCrew && a.crewCd <= 0 ? "ready" : "off";
+            actions += slot("=", ICONS.crew, a.crewCd > 0 && a.crewTimer <= 0 ? `${Math.ceil(a.crewCd)}` : null, crewClasses,
+                a.crewTimer > 0 ? a.crewTimer / 8 : a.crewCd > 0 ? a.crewCd / 60 : 0, "Replace crew at a capture point");
+        }
+
+        const mg = state.mg;
+        let mgLine = "";
+        if (mg) {
+            const mgState = mg.reloading > 0 ? `<span class="warn">new box ${Math.ceil(mg.reloading)} s</span>`
+                : !mg.usable ? `<span class="bad">no loader</span>` : mg.belt === 0 ? `<span class="bad">empty</span>` : "";
+            mgLine = `<div class="mg-line"><span class="mg-name">12.7 mm DShK</span> <b>${mg.belt}</b><span class="mg-res"> / ${mg.reserve}</span> ${mgState}<span class="mg-key">Space</span></div>`;
+        }
+
+        const html = `${mgLine}<div class="action-bar">${shells}<span class="slot-gap"></span>${actions}</div>
+            <div class="shell-status">${loaded ? loaded.id : "—"} · ${status}</div>`;
 
         if (html !== this.lastPanel) {
             this.panel.innerHTML = html;

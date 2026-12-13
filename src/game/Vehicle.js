@@ -5,6 +5,7 @@ import { SHELL_TYPES, RELOAD_TIME } from "../weapons/Ballistics.js";
 import { MODULES, EXTERNAL_MODULES } from "../combat/T54Armor.js";
 import { Driveline, GROUND } from "./Driveline.js";
 import { SPAWN_PROTECT_RADIUS, SPAWN_PROTECT_SECONDS } from "./rules.js";
+import { MachineGun, EXTINGUISH_TIME, EXTINGUISH_COOLDOWN, CREW_REFILL_TIME, CREW_REFILL_COOLDOWN } from "./Equipment.js";
 
 // One T-54 in the match: its model, engine, turret, gun, ammunition and
 // the condition of every part and crew member. The player, bots and
@@ -64,8 +65,15 @@ export class Vehicle {
             throttle: 0,
             steer: 0,
             fire: false,
-            aimPoint: null
+            aimPoint: null,
+            superElevation: 0, // extra gun lift for the range set in the sight
+            mgAimPoint: null,
+            mgFire: false
         };
+        this.mg = new MachineGun(this);
+        // Field actions: timers run while in progress, then a cooldown.
+        this.actions = { extTimer: 0, extCd: 0, crewTimer: 0, crewCd: 0 };
+        this.fireTime = 0;
 
         // Weapons.
         this.selectedShell = SHELL_TYPES[0];
@@ -248,19 +256,25 @@ export class Vehicle {
 
         // Tanks driven by another computer: follow the latest network state.
         if (this.isRemote) {
-            if (this.match.authoritative) this.updateRepairs(dt);
+            if (this.match.authoritative) {
+                this.updateRepairs(dt);
+                this.updateActions(dt);
+            }
             this.updateFire(dt);
             this.followNetState(dt);
+            this.mg.update(dt);
             this.tank.update(dt);
             return;
         }
 
         this.updateRepairs(dt);
+        if (this.match.authoritative) this.updateActions(dt);
         this.updateFire(dt);
         if (!this.alive) return;
 
         this.updateMovement(dt);
         this.updateTurret(dt);
+        this.mg.update(dt);
         this.updateReload(dt);
 
         if (this.controls.fire) {
@@ -269,6 +283,89 @@ export class Vehicle {
         }
 
         this.tank.update(dt);
+    }
+
+    // ------------------------------------------------------------------
+    // Field actions: fire extinguisher, crew replacement, towing.
+
+    // Ask for an action. The host decides; others send the request.
+    requestAction(name, target = null) {
+        if (this.match.authoritative) return this.applyAction(name, target);
+        this.match.emit("actionRequest", this, name, target);
+        return true;
+    }
+
+    applyAction(name, target = null) {
+        const a = this.actions;
+        if (!this.alive) return false;
+        switch (name) {
+            case "ext":
+                if (this.fire <= 0 || a.extCd > 0 || a.extTimer > 0 || this.crewCount === 0) return false;
+                a.extTimer = EXTINGUISH_TIME;
+                a.extCd = EXTINGUISH_COOLDOWN;
+                this.match.emit("action", this, "ext");
+                return true;
+            case "crew":
+                if (!this.canRefillCrew) return false;
+                a.crewTimer = CREW_REFILL_TIME;
+                this.match.emit("action", this, "crew");
+                return true;
+            case "tow":
+                return this.match.requestTow(this, target);
+            case "towAccept":
+                return this.match.acceptTow(this);
+            case "towEnd":
+                this.match.unlinkTow(this, "released");
+                return true;
+        }
+        return false;
+    }
+
+    // Inside a capture point that your team holds, with no enemy in it.
+    get inFriendlyPoint() {
+        const point = this.match.objectives?.pointAt(this.hull.position);
+        return !!point && point.owner === this.team && Math.abs(point.progress) >= 1 && !point.contested;
+    }
+
+    get crewHurt() {
+        return ["driver", "gunner", "commander", "loader"].some(id => this.modules[id].hp < 100);
+    }
+
+    get canRefillCrew() {
+        const a = this.actions;
+        return this.alive && a.crewCd <= 0 && a.crewTimer <= 0 && this.inFriendlyPoint && this.crewHurt;
+    }
+
+    updateActions(dt) {
+        const a = this.actions;
+        a.extCd = Math.max(0, a.extCd - dt);
+        a.crewCd = Math.max(0, a.crewCd - dt);
+
+        if (a.extTimer > 0) {
+            a.extTimer = Math.max(0, a.extTimer - dt);
+            if (a.extTimer === 0) {
+                this.fire = 0;
+                this.match.emit("actionDone", this, "ext");
+            }
+        }
+
+        if (a.crewTimer > 0) {
+            if (!this.inFriendlyPoint) {
+                a.crewTimer = 0;
+                this.match.emit("actionCancelled", this, "crew");
+            } else {
+                a.crewTimer = Math.max(0, a.crewTimer - dt);
+                if (a.crewTimer === 0) {
+                    for (const id of ["driver", "gunner", "commander", "loader"]) this.modules[id].hp = 100;
+                    a.crewCd = CREW_REFILL_COOLDOWN;
+                    this.match.emit("actionDone", this, "crew");
+                }
+            }
+        }
+
+        // Bots put out fires themselves after a moment.
+        this.fireTime = this.fire > 0 ? this.fireTime + dt : 0;
+        if (this.kind === "bot" && this.fireTime > 1.5 + (this.id.length % 3) * 0.4) this.applyAction("ext");
     }
 
     updateRepairs(dt) {
@@ -320,8 +417,13 @@ export class Vehicle {
         const oneTrack = left !== right;
         if (oneTrack) drive.powerFactor *= 0.45;
 
-        const throttle = drive.canDrive ? this.controls.throttle : 0;
-        const steer = this.crewAlive("driver") && engine > 0 && left && right ? this.controls.steer : 0;
+        // On a tow cable the tank is pulled, not driven; the tower is slowed.
+        const towLink = this.match.towOf(this);
+        const beingTowed = towLink?.towed === this;
+        if (towLink && !beingTowed) drive.powerFactor *= 0.6;
+
+        const throttle = drive.canDrive && !beingTowed ? this.controls.throttle : 0;
+        const steer = this.crewAlive("driver") && engine > 0 && left && right && !beingTowed ? this.controls.steer : 0;
 
         const ground = this.groundAt(hull.position.x, hull.position.z);
         const slope = Math.sin(-hull.rotation.x);
@@ -358,6 +460,8 @@ export class Vehicle {
             if (blocked > WALL_STOP_THRESHOLD) drive.speed = 0;
             else drive.speed *= 1 - Math.min(1, blocked * 3 * dt);
         }
+
+        if (beingTowed) towLink.pull(dt);
 
         // The edge of the battle area stops the tank like a wall.
         const area = this.world.playArea;
@@ -446,7 +550,7 @@ export class Vehicle {
         const local = aim.clone().sub(pivot).applyQuaternion(hullQuaternion.invert());
 
         const desiredYaw = Math.atan2(local.x, local.z);
-        const desiredElevation = Math.atan2(local.y, Math.hypot(local.x, local.z));
+        const desiredElevation = Math.atan2(local.y, Math.hypot(local.x, local.z)) + (this.controls.superElevation || 0);
 
         const traverse = this.working("turretDrive") && this.modules.engine.hp > 0
             ? TURRET_SPEED : MANUAL_TURRET_SPEED;
@@ -532,7 +636,8 @@ export class Vehicle {
         return [
             round(h.position.x, 100), round(h.position.y, 100), round(h.position.z, 100),
             round(h.rotation.x, 1000), round(h.rotation.y, 1000), round(h.rotation.z, 1000),
-            round(this.turretYaw, 1000), round(this.gunElevation, 1000), round(this.drive.speed, 100)
+            round(this.turretYaw, 1000), round(this.gunElevation, 1000), round(this.drive.speed, 100),
+            round(this.mg.yaw, 1000), round(this.mg.pitch, 1000), this.mg.firing ? 1 : 0
         ];
     }
 
@@ -563,15 +668,25 @@ export class Vehicle {
         this.tank.speed = s[8];
         this.tank.turret.rotation.y = this.turretYaw;
         this.tank.setGunElevation(this.gunElevation);
+        if (s.length >= 12) {
+            this.mg.yaw += angleDiff(s[9], this.mg.yaw) * k;
+            this.mg.pitch += (s[10] - this.mg.pitch) * k;
+            this.mg.firing = s[11] > 0;
+        }
     }
 
     // Damage state, so every computer shows the same broken parts.
     netDamage() {
-        return [MODULE_ORDER.map(id => Math.round(this.modules[id].hp)), Math.ceil(this.fire)];
+        const a = this.actions;
+        return [MODULE_ORDER.map(id => Math.round(this.modules[id].hp)), Math.ceil(this.fire),
+            [a.extTimer, a.extCd, a.crewTimer, a.crewCd].map(x => round(x, 10))];
     }
 
     setNetDamage(data) {
-        const [hp, fire] = data;
+        const [hp, fire, actions] = data;
+        if (Array.isArray(actions) && actions.length === 4) {
+            [this.actions.extTimer, this.actions.extCd, this.actions.crewTimer, this.actions.crewCd] = actions;
+        }
         MODULE_ORDER.forEach((id, i) => {
             const m = this.modules[id];
             if (m.hp > 0 && hp[i] <= 0) m.repair = 0;

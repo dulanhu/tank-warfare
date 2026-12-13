@@ -107,6 +107,15 @@ export class Tutorial {
                 done: () => rig().mode === "sight" && rig().zoomIndex === 1
             },
             {
+                title: "Measure and set the range",
+                text: "Shells drop over distance, so the sight has a range drum on the left. Put the centre on a target and press R: after a moment the distance shows at the bottom. Then turn the mouse wheel until the drum's pointer sits on that distance (each number is 100 m). The gun lifts to match.",
+                hint: "The rangefinder needs 5 seconds before it can measure again.",
+                done: () => {
+                    const c = s.controller;
+                    return c.rangefinder.value > 0 && Math.abs(c.range - c.rangefinder.value) <= 50;
+                }
+            },
+            {
                 title: "Shoot the side",
                 text: "The tank on the right shows you its side, which has only 80 mm of armour. Put the centre of the sight on the front half of its hull side, where the crew and ammunition sit, and left click to fire.",
                 hint: "Reloading takes about 8 seconds. Watch the hit card on the right after each shot.",
@@ -130,6 +139,11 @@ export class Tutorial {
                             : o === "penetration" ? "That one went through. Finish the job." : "";
                 },
                 done: () => !this.frontTarget.alive || this.frontPenetrations >= 3
+            },
+            {
+                title: "Machine gun",
+                text: "Hold Space to fire the 12.7 mm machine gun on the turret roof. It follows your mouse on its own, so you can watch one way and fire the main gun another. It can't hurt tank armour, but its tracers show where you aim. The count above the shells is the rounds left in the box.",
+                done: () => player().mg.shots >= 15
             },
             {
                 title: "Capture a point",

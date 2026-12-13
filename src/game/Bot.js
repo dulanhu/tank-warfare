@@ -1,10 +1,57 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
 import { raycastSegment } from "../systems/Collision.js";
 import { ballisticsAt } from "../weapons/Ballistics.js";
+import { BERMS } from "../world/layout.js";
 
 // A computer-driven T-54. It heads for a capture point, steers around
 // buildings and rocks, stops to fight when it sees an enemy, aims for
 // the weak spots its skill allows and fires when the gun is on target.
+
+// Banks too tall to drive over. Joined banks form one chain, and a bot
+// whose way is blocked by one drives round the nearer end of its chain.
+const TALL_CHAINS = (() => {
+    const tall = BERMS.filter(b => b.h >= 3).map(b => [{ x: b.ax, z: b.az }, { x: b.bx, z: b.bz }]);
+    const same = (p, q) => Math.hypot(p.x - q.x, p.z - q.z) < 0.5;
+    const chains = [];
+    for (const seg of tall) {
+        const chain = chains.find(c => c.segments.some(s => s.some(p => seg.some(q => same(p, q)))));
+        if (chain) chain.segments.push(seg); else chains.push({ segments: [seg] });
+    }
+    for (const c of chains) {
+        const points = c.segments.flat();
+        c.ends = points.filter(p => points.filter(q => same(p, q)).length === 1);
+        c.centre = {
+            x: points.reduce((t, p) => t + p.x, 0) / points.length,
+            z: points.reduce((t, p) => t + p.z, 0) / points.length
+        };
+    }
+    return chains;
+})();
+
+function segmentsCross(p, q, a, b) {
+    const cross = (o, u, w) => (u.x - o.x) * (w.z - o.z) - (u.z - o.z) * (w.x - o.x);
+    const d1 = cross(a, b, p), d2 = cross(a, b, q), d3 = cross(p, q, a), d4 = cross(p, q, b);
+    return d1 * d2 < 0 && d3 * d4 < 0;
+}
+
+// Where to drive first so the way to the goal goes round a tall bank.
+function detourAround(from, to) {
+    for (const chain of TALL_CHAINS) {
+        if (!chain.segments.some(([a, b]) => segmentsCross(from, to, a, b))) continue;
+        let best = null;
+        let bestCost = Infinity;
+        for (const end of chain.ends) {
+            const cost = Math.hypot(end.x - from.x, end.z - from.z) + Math.hypot(to.x - end.x, to.z - end.z);
+            if (cost < bestCost) { bestCost = cost; best = end; }
+        }
+        if (!best) continue;
+        const ox = best.x - chain.centre.x;
+        const oz = best.z - chain.centre.z;
+        const len = Math.hypot(ox, oz) || 1;
+        return new THREE.Vector3(best.x + ox / len * 18, 0, best.z + oz / len * 18);
+    }
+    return null;
+}
 
 export const BOT_SKILL = {
     easy: { spot: 450, aimError: 2.2, reaction: 2.2, weakSpots: 0.1, settle: 1.6 },
@@ -216,6 +263,8 @@ export class Bot {
             controls.steer = 0;
             return;
         }
+        const detour = detourAround(v.position, goal);
+        if (detour) goal = detour;
 
         const toGoal = _a.set(goal.x - v.position.x, 0, goal.z - v.position.z);
         const distance = toGoal.length();

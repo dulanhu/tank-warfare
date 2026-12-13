@@ -146,6 +146,39 @@ export class Session {
             const ours = team === player.team;
             feed.showPopup(point.id, ours ? `Allies are capturing ${point.id}` : `Enemies are capturing ${point.id}`, ours ? "ally" : "enemy");
         });
+        // Towing and crew actions.
+        const controller = this.controller;
+        controller.notify = (key, text, kind) => feed.showPopup(key, text, kind);
+        match.on("towRequest", (from, to) => {
+            if (to !== player || from === player) return;
+            controller.towOffer = { from, until: match.time + 10 };
+            feed.showPopup("0", `${from.name} wants to tow you. Press 0 to agree`, "ally", 8);
+        });
+        match.on("towDeclined", (from, to) => {
+            if (from === player) feed.showPopup("0", `${to.name} didn't agree to a tow`, "enemy");
+        });
+        match.on("towStart", (tower, towed) => {
+            if (tower === player) feed.showPopup("0", `Towing ${towed.name}. Press 0 to let go`, "ally", 5);
+            else if (towed === player) feed.showPopup("0", `${tower.name} is towing you. Press 0 to let go`, "ally", 5);
+        });
+        match.on("towEnd", (tower, towed, reason) => {
+            if (tower !== player && towed !== player) return;
+            feed.showPopup("0", reason === "snapped" ? "The tow cable snapped" : "Tow cable let go", "");
+        });
+        match.on("action", (vehicle, name) => {
+            if (vehicle !== player) return;
+            if (name === "ext") feed.showPopup("6", "Putting out the fire", "ally", 2.5);
+            if (name === "crew") feed.showPopup("=", "New crew climbing in. Stay in the point for 8 s", "ally", 4);
+        });
+        match.on("actionDone", (vehicle, name) => {
+            if (vehicle !== player) return;
+            if (name === "ext") feed.showPopup("6", "Fire is out", "ally");
+            if (name === "crew") feed.showPopup("=", "Crew back to full strength", "ally");
+        });
+        match.on("actionCancelled", (vehicle, name) => {
+            if (vehicle === player && name === "crew") feed.showPopup("=", "Crew change stopped: you left the point", "enemy");
+        });
+
         match.on("pointNeutral", (point, lostTeam) => {
             if (lostTeam === player.team) feed.showBanner(`We are losing point ${point.id}`, 3, "bad");
         });
@@ -321,6 +354,7 @@ export class Session {
 
     setPaused(paused) {
         this.paused = paused;
+        this.player.controls.mgFire = false;
         this.hud.setVisible(!paused && this.player.alive);
         this.objectiveHud.setVisible(!paused);
     }

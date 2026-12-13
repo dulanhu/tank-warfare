@@ -6,6 +6,7 @@ import { traceArmor } from "../combat/T54Armor.js";
 import { Effects } from "../effects/Effects.js";
 import { Vehicle } from "./Vehicle.js";
 import { GRACE_SECONDS } from "./rules.js";
+import { Bullets, TowLink, TOW_REACH, TOW_SNAP } from "./Equipment.js";
 
 // Everything that happens in one battle: the tanks, the shells in the
 // air, hits and their effects. Game rules (capture points, winning) sit
@@ -33,6 +34,9 @@ export class Match {
         this.authoritative = options.authoritative ?? true;
         this.graceSeconds = options.grace ?? GRACE_SECONDS;
         world.crushables?.reset();
+        this.bullets = new Bullets(this);
+        this.tows = [];
+        this.pendingTows = [];
 
         this.shellGeometry = new THREE.SphereGeometry(0.07, 8, 6);
         this.trailGeometry = new THREE.CylinderGeometry(0.035, 0.035, 1, 6);
@@ -446,12 +450,83 @@ export class Match {
 
         for (const vehicle of this.vehicles) vehicle.update(dt);
         this.world.crushables?.update(dt, this.vehicles, this.effects);
+        this.bullets.update(dt);
+        this.updateTows(dt);
         this.frameStamp += 1;
         this.updateShells(dt);
         this.effects.update(dt, (x, z) => this.heightAt(x, z));
     }
 
+    // ------------------------------------------------------------------
+    // Machine guns and towing
+
+    spawnBullet(owner, start, direction, tracer) {
+        this.bullets.spawn(owner, start, direction, tracer);
+    }
+
+    towOf(vehicle) {
+        return this.tows.find(t => t.tower === vehicle || t.towed === vehicle) || null;
+    }
+
+    // Host only: one tank asks a teammate for a tow. Bots say yes after
+    // a moment; people get asked and must press 0 to agree.
+    requestTow(from, to) {
+        if (!this.authoritative || !from?.alive || !to?.alive || from === to) return false;
+        if (from.team !== to.team || this.towOf(from) || this.towOf(to)) return false;
+        if (from.position.distanceTo(to.position) > TOW_REACH) return false;
+        this.pendingTows = this.pendingTows.filter(p => p.from !== from && p.to !== to);
+        const pending = { from, to, expires: this.time + 10, autoAt: to.kind === "bot" ? this.time + 1 : Infinity };
+        this.pendingTows.push(pending);
+        this.emit("towRequest", from, to);
+        return true;
+    }
+
+    acceptTow(vehicle) {
+        if (!this.authoritative) return false;
+        const pending = this.pendingTows.find(p => p.to === vehicle);
+        if (!pending) return false;
+        this.pendingTows = this.pendingTows.filter(p => p !== pending);
+        if (!pending.from.alive || !vehicle.alive || this.towOf(pending.from) || this.towOf(vehicle)) return false;
+        if (pending.from.position.distanceTo(vehicle.position) > TOW_REACH + 5) return false;
+        this.linkTow(pending.from, vehicle);
+        return true;
+    }
+
+    linkTow(tower, towed) {
+        if (this.towOf(tower) || this.towOf(towed)) return;
+        this.tows.push(new TowLink(this, tower, towed));
+        this.emit("towStart", tower, towed);
+    }
+
+    unlinkTow(vehicle, reason = "released") {
+        const link = this.towOf(vehicle);
+        if (!link) return;
+        link.dispose();
+        this.tows = this.tows.filter(t => t !== link);
+        this.emit("towEnd", link.tower, link.towed, reason);
+    }
+
+    updateTows() {
+        for (const link of [...this.tows]) {
+            link.update();
+            if (!this.authoritative) continue;
+            if (!link.tower.alive || !link.towed.alive) this.unlinkTow(link.tower, "destroyed");
+            else if (link.gap > TOW_SNAP) this.unlinkTow(link.tower, "snapped");
+        }
+        if (!this.authoritative) return;
+        for (const p of [...this.pendingTows]) {
+            if (this.time >= p.autoAt) this.acceptTow(p.to);
+            else if (this.time > p.expires) {
+                this.pendingTows = this.pendingTows.filter(x => x !== p);
+                this.emit("towDeclined", p.from, p.to);
+            }
+        }
+    }
+
     dispose() {
+        this.bullets.dispose();
+        for (const link of this.tows) link.dispose();
+        this.tows = [];
         for (let i = this.shells.length - 1; i >= 0; i--) this.removeShell(i);
         for (const vehicle of this.vehicles) {
             vehicle.dispose();

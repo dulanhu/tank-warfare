@@ -25,6 +25,7 @@ export const TEAM_COLOURS = { ally: 0x4c9bff, enemy: 0xff5a4a, neutral: 0xf2efe6
 export class Objectives {
     constructor(match, playerTeam = 0, list = null, options = {}) {
         this.match = match;
+        match.objectives = this;
         this.playerTeam = playerTeam;
         this.scoring = options.scoring ?? true;
         this.canFinish = options.finish ?? true;
