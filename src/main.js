@@ -356,7 +356,7 @@ function updateCamera(deltaTime) {
     cameraYawOffset += (desiredYaw - cameraYawOffset) * smoothing;
     cameraPitch += (desiredPitch - cameraPitch) * smoothing;
 
-    const cameraYaw = hullYaw + cameraYawOffset;
+    const cameraYaw = hullYaw - cameraYawOffset;
 
     const horizontalDistance =
         CAMERA_DISTANCE * Math.cos(cameraPitch);
