@@ -1,660 +1,571 @@
-
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
-import { makeCircle, makeBox } from "./systems/Collision.js";
+import { DesertTerrain, VILLAGE, HAMLET, RUINS, OASIS, TERRAIN_SIZE } from "./world/DesertTerrain.js";
+import { GeometryBatch, place } from "./world/GeometryBatch.js";
+import { BuildingKit } from "./world/buildings.js";
+import { Vegetation } from "./world/vegetation.js";
+import { makeRandom, makeNoise } from "./world/noise.js";
+import { makeCircle } from "./systems/Collision.js";
+
+// An original desert battlefield inspired by the Sinai's real landscape.
+// It is not a copy of any game's map.
+
+const HAZE = 0xd8cfbc;
+const SUN_DIRECTION = new THREE.Vector3(0.42, 0.78, -0.46).normalize();
 
 export class World {
     constructor(container) {
         this.container = container;
         this.scene = new THREE.Scene();
-        this.scene.background = new THREE.Color(0xa8b9c2);
-        this.scene.fog = new THREE.Fog(0xa8b9c2, 100, 520);
+        this.scene.background = new THREE.Color(HAZE);
+        this.scene.fog = new THREE.Fog(HAZE, 380, 2700);
 
         this.camera = new THREE.PerspectiveCamera(
             65,
             window.innerWidth / window.innerHeight,
             0.1,
-            1200
+            6000
         );
 
         this.renderer = new THREE.WebGLRenderer({
             antialias: true,
             powerPreference: "high-performance"
         });
-
         this.renderer.setSize(window.innerWidth, window.innerHeight);
-        this.renderer.setPixelRatio(
-            Math.min(window.devicePixelRatio, 1.75)
-        );
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = 1.15;
-
+        this.renderer.toneMappingExposure = 1.0;
         container.appendChild(this.renderer.domElement);
-
-        this.randomSeed = 12345;
 
         // Solid objects that tanks and shells can hit.
         this.colliders = [];
 
         // Tanks cannot drive past this distance from the centre.
-        this.mapLimit = 560;
+        this.mapLimit = 950;
 
+        // The shadow-casting light follows this point (the player).
+        this.followTarget = null;
+
+        this.random = makeRandom(90210);
+        this.terrain = new DesertTerrain();
+
+        this.makeMaterials();
         this.addLighting();
-        this.addTerrain();
-        this.addGrass();
-        this.addForests();
-        this.addBushes();
-        this.addRocks();
-        this.addBuildings();
-        this.addFences();
-        this.addDistantMountains();
+        this.addSky();
+        this.addMountains();
+        this.scene.add(this.terrain.buildMesh());
+        this.addRoad();
+        this.addSettlements();
+        this.addTelegraphLine();
+        this.addNature();
+        this.buildBatches();
 
         window.addEventListener("resize", () => {
-            this.camera.aspect =
-                window.innerWidth / window.innerHeight;
+            this.camera.aspect = window.innerWidth / window.innerHeight;
             this.camera.updateProjectionMatrix();
-            this.renderer.setSize(
-                window.innerWidth,
-                window.innerHeight
-            );
+            this.renderer.setSize(window.innerWidth, window.innerHeight);
         });
-    }
-
-    random() {
-        this.randomSeed =
-            (this.randomSeed * 1664525 + 1013904223) >>> 0;
-        return this.randomSeed / 4294967296;
-    }
-
-    smoothstep(a, b, x) {
-        const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1);
-        return t * t * (3 - 2 * t);
-    }
-
-    roadCenterX(z) {
-        return 22 * Math.sin(z * 0.004);
-    }
-
-    roadDistance(x, z) {
-        const mainRoad = Math.abs(x - this.roadCenterX(z));
-        const crossRoad = Math.abs(z - 120);
-        return Math.min(mainRoad, crossRoad);
     }
 
     getHeightAt(x, z) {
-        const hills =
-            Math.sin(x * 0.012) * 2.0 +
-            Math.cos(z * 0.010) * 1.7 +
-            Math.sin((x + z) * 0.018) * 0.9 +
-            Math.cos((x - z) * 0.025) * 0.45;
-
-        const hillA =
-            5.5 * Math.exp(
-                -((x - 85) ** 2 + (z + 90) ** 2) / 4200
-            );
-
-        const hillB =
-            4.0 * Math.exp(
-                -((x + 115) ** 2 + (z - 55) ** 2) / 5000
-            );
-
-        const hillC =
-            3.5 * Math.exp(
-                -((x - 175) ** 2 + (z - 180) ** 2) / 6000
-            );
-
-        const naturalHeight = hills + hillA + hillB + hillC;
-
-        // Flatten roads into the landscape.
-        const roadBlend = 1 - this.smoothstep(
-            3.5, 10, this.roadDistance(x, z)
-        );
-
-        return THREE.MathUtils.lerp(
-            naturalHeight,
-            0.15,
-            roadBlend
-        );
+        return this.terrain.getHeightAt(x, z);
     }
 
-    makeGroundTexture() {
-        const canvas = document.createElement("canvas");
-        canvas.width = 512;
-        canvas.height = 512;
+    // ------------------------------------------------------------------
 
-        const ctx = canvas.getContext("2d");
-        ctx.fillStyle = "#68764b";
-        ctx.fillRect(0, 0, 512, 512);
+    makeMaterials() {
+        const plaster = makeGrainTexture(256, 34, 7);
+        const stone = makeGrainTexture(256, 60, 3);
 
-        for (let i = 0; i < 18000; i++) {
-            const x = this.random() * 512;
-            const y = this.random() * 512;
-            const shade = Math.floor(65 + this.random() * 75);
+        this.materials = {
+            walls: new THREE.MeshStandardMaterial({ vertexColors: true, map: plaster, roughness: 0.95 }),
+            trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }),
+            rocks: new THREE.MeshStandardMaterial({ vertexColors: true, map: stone, roughness: 0.95, flatShading: true }),
+            trunks: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }),
+            fronds: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
+            foliage: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }),
+            grass: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })
+        };
 
-            ctx.fillStyle = `rgba(${shade},${shade + 12},${shade - 18},0.32)`;
-            ctx.fillRect(x, y, 1 + this.random() * 3, 1 + this.random() * 3);
+        this.batches = {
+            walls: new GeometryBatch({ worldUV: 3 }),
+            trim: new GeometryBatch(),
+            rocks: new GeometryBatch({ worldUV: 2 }),
+            trunks: new GeometryBatch(),
+            fronds: new GeometryBatch(),
+            foliage: new GeometryBatch(),
+            grass: new GeometryBatch()
+        };
+    }
+
+    buildBatches() {
+        for (const [name, batch] of Object.entries(this.batches)) {
+            if (batch.vertexCount === 0) continue;
+            const mesh = batch.build(this.materials[name], {
+                castShadow: name !== "grass",
+                receiveShadow: true
+            });
+            mesh.name = name;
+            this.scene.add(mesh);
         }
-
-        const texture = new THREE.CanvasTexture(canvas);
-        texture.wrapS = THREE.RepeatWrapping;
-        texture.wrapT = THREE.RepeatWrapping;
-        texture.repeat.set(70, 70);
-        texture.colorSpace = THREE.SRGBColorSpace;
-        return texture;
     }
 
     addLighting() {
-        const hemi = new THREE.HemisphereLight(
-            0xdce8ee,
-            0x51543b,
-            2.0
-        );
-        this.scene.add(hemi);
+        const hemisphere = new THREE.HemisphereLight(0xcfe0f2, 0xc9a77a, 1.15);
+        this.scene.add(hemisphere);
 
-        const sun = new THREE.DirectionalLight(0xfff0d5, 3.0);
-        sun.position.set(-100, 150, -80);
+        const sun = new THREE.DirectionalLight(0xfff0d6, 3.1);
+        sun.position.copy(SUN_DIRECTION).multiplyScalar(250);
         sun.castShadow = true;
-
         sun.shadow.mapSize.set(2048, 2048);
         sun.shadow.bias = -0.0004;
-        sun.shadow.normalBias = 0.04;
-        sun.shadow.camera.left = -180;
-        sun.shadow.camera.right = 180;
-        sun.shadow.camera.top = 180;
-        sun.shadow.camera.bottom = -180;
-        sun.shadow.camera.near = 1;
-        sun.shadow.camera.far = 400;
-        sun.shadow.normalBias = 0.04;
-
+        sun.shadow.normalBias = 0.05;
+        const extent = 110;
+        sun.shadow.camera.left = -extent;
+        sun.shadow.camera.right = extent;
+        sun.shadow.camera.top = extent;
+        sun.shadow.camera.bottom = -extent;
+        sun.shadow.camera.near = 10;
+        sun.shadow.camera.far = 600;
         this.scene.add(sun);
+        this.scene.add(sun.target);
+        this.sun = sun;
     }
 
-    addTerrain() {
-        const size = 1200;
-        const segments = 260;
+    // Hazy desert sky: dusty near the horizon, deeper blue overhead.
+    addSky() {
+        const geometry = new THREE.SphereGeometry(5000, 48, 24);
+        const colours = [];
+        const horizon = new THREE.Color(0xe0d6c3);
+        const middle = new THREE.Color(0xaec4d6);
+        const zenith = new THREE.Color(0x6e94bd);
+        const c = new THREE.Color();
+        const position = geometry.attributes.position;
+        for (let i = 0; i < position.count; i++) {
+            const t = Math.max(0, position.getY(i) / 5000);
+            if (t < 0.18) c.copy(horizon).lerp(middle, t / 0.18);
+            else c.copy(middle).lerp(zenith, Math.min(1, (t - 0.18) / 0.6));
 
-        const geometry = new THREE.PlaneGeometry(
-            size, size, segments, segments
-        );
+            // Brighter glow around the sun.
+            const glow = Math.max(0, new THREE.Vector3().fromBufferAttribute(position, i)
+                .normalize().dot(SUN_DIRECTION));
+            c.lerp(new THREE.Color(0xfff6e0), Math.pow(glow, 24) * 0.8);
+            colours.push(c.r, c.g, c.b);
+        }
+        geometry.setAttribute("color", new THREE.Float32BufferAttribute(colours, 3));
 
-        geometry.rotateX(-Math.PI / 2);
+        this.sky = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+            vertexColors: true,
+            side: THREE.BackSide,
+            fog: false,
+            depthWrite: false
+        }));
+        this.sky.renderOrder = -1;
+        this.scene.add(this.sky);
+    }
 
-        const positions = geometry.attributes.position;
-        const colors = [];
+    // Two rings of distant mountains: tall, jagged granite peaks to the
+    // south and lower flat-topped ranges elsewhere, fading into the haze.
+    addMountains() {
+        const noise = makeNoise(31337);
+        const rings = [
+            { radius: 3300, height: 1, tone: 0xa28a73, haze: 0.45 },
+            { radius: 4200, height: 1.5, tone: 0x9f8f86, haze: 0.62 }
+        ];
 
-        const grassColor = new THREE.Color(0x71834c);
-        const dryColor = new THREE.Color(0x9a8a57);
-        const dirtColor = new THREE.Color(0x795b3b);
-        const rockColor = new THREE.Color(0x77766a);
+        for (const [ringIndex, ring] of rings.entries()) {
+            const steps = 900;
+            const positions = [];
+            const colours = [];
+            const indices = [];
+            const base = new THREE.Color(ring.tone).lerp(new THREE.Color(HAZE), ring.haze);
+            const top = base.clone().multiplyScalar(0.92);
+            const foot = base.clone().lerp(new THREE.Color(HAZE), 0.5);
 
-        for (let i = 0; i < positions.count; i++) {
-            const x = positions.getX(i);
-            const z = positions.getZ(i);
-            const height = this.getHeightAt(x, z);
+            for (let i = 0; i <= steps; i++) {
+                const a = (i / steps) * Math.PI * 2;
+                const x = Math.sin(a) * ring.radius;
+                const z = Math.cos(a) * ring.radius;
 
-            positions.setY(i, height);
+                // South is -Z: the high mountains are there.
+                const south = Math.max(0, -Math.cos(a));
+                const u = i / steps * 40 + ringIndex * 100;
+                const jagged = noise.ridged(u, ringIndex * 7.7, 5);
+                const mesa = Math.min(1, Math.max(0, noise.fbm(u * 0.35, 3.3, 3) * 2 + 0.6));
+                let h = 60 + 160 * mesa + south * (120 + 520 * jagged);
+                h *= ring.height;
 
-            const color = grassColor.clone();
+                positions.push(x, -200, z, x, h, z);
+                colours.push(foot.r, foot.g, foot.b, top.r, top.g, top.b);
 
-            const dryness = THREE.MathUtils.clamp(
-                0.35 + Math.sin(x * 0.018 + z * 0.01) * 0.25,
-                0, 0.7
-            );
-
-            color.lerp(dryColor, dryness);
-
-            const roadBlend = 1 - this.smoothstep(
-                3.5, 9, this.roadDistance(x, z)
-            );
-
-            color.lerp(dirtColor, roadBlend);
-
-            if (height > 4.5) {
-                color.lerp(
-                    rockColor,
-                    THREE.MathUtils.clamp((height - 4.5) * 0.08, 0, 0.35)
-                );
+                if (i < steps) {
+                    const k = i * 2;
+                    indices.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
+                }
             }
 
-            colors.push(color.r, color.g, color.b);
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+            geometry.setAttribute("color", new THREE.Float32BufferAttribute(colours, 3));
+            geometry.setIndex(indices);
+
+            const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+                vertexColors: true,
+                fog: false,
+                side: THREE.DoubleSide
+            }));
+            mesh.renderOrder = -1;
+            this.scene.add(mesh);
+        }
+    }
+
+    // A narrow, worn asphalt road with sand blown across it in places.
+    addRoad() {
+        const terrain = this.terrain;
+        const noise = makeNoise(4242);
+        const offsets = [-3.85, -3.45, -1.2, 0, 1.2, 3.45, 3.85];
+        const asphalt = new THREE.Color(0x67625a);
+        const worn = new THREE.Color(0x7a7266);
+        const sand = new THREE.Color(0xc4aa80);
+        const line = new THREE.Color(0xb8b09a);
+
+        const positions = [];
+        const colours = [];
+        const indices = [];
+        const step = 4;
+        const half = TERRAIN_SIZE / 2 - 20;
+        let row = 0;
+
+        for (let z = -half; z <= half; z += step) {
+            const x = terrain.roadX(z);
+            const dx = terrain.roadX(z + 1) - terrain.roadX(z - 1);
+            const length = Math.hypot(dx, 2);
+            const nx = 2 / length;
+            const nz = -dx / length;
+
+            const drift = Math.max(0, noise.fbm(z / 40, 0.5, 3) * 1.6 - 0.15);
+
+            for (const offset of offsets) {
+                const px = x + nx * offset;
+                const pz = z + nz * offset;
+                positions.push(px, terrain.getHeightAt(px, pz) + 0.07, pz);
+
+                const edge = Math.abs(offset) > 3.6;
+                const c = asphalt.clone().lerp(worn, Math.abs(offset) / 3.45 * 0.5);
+                if (offset === 0 && Math.floor(z / 12) % 2 === 0) c.copy(line).lerp(asphalt, 0.35);
+                if (edge) c.copy(sand);
+                c.lerp(sand, Math.min(0.85, drift * (0.6 + Math.abs(offset) / 5)));
+                colours.push(c.r, c.g, c.b);
+            }
+
+            if (row > 0) {
+                const n = offsets.length;
+                const a0 = (row - 1) * n;
+                const b0 = row * n;
+                for (let k = 0; k < n - 1; k++) {
+                    indices.push(a0 + k, b0 + k, a0 + k + 1, a0 + k + 1, b0 + k, b0 + k + 1);
+                }
+            }
+            row++;
         }
 
-        geometry.setAttribute(
-            "color",
-            new THREE.Float32BufferAttribute(colors, 3)
-        );
-
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+        geometry.setAttribute("color", new THREE.Float32BufferAttribute(colours, 3));
+        geometry.setIndex(indices);
         geometry.computeVertexNormals();
 
-        const ground = new THREE.MeshStandardMaterial({
-            map: this.makeGroundTexture(),
+        const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
             vertexColors: true,
-            roughness: 1,
-            metalness: 0
-        });
-
-        const terrain = new THREE.Mesh(geometry, ground);
-        terrain.receiveShadow = true;
-        this.scene.add(terrain);
+            map: makeGrainTexture(256, 40, 11),
+            roughness: 0.95,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2
+        }));
+        mesh.receiveShadow = true;
+        this.scene.add(mesh);
     }
 
-    addGrass() {
-        const grassMaterial = new THREE.MeshStandardMaterial({
-            color: 0x91a65b,
-            side: THREE.DoubleSide,
-            roughness: 1
-        });
+    addSettlements() {
+        const terrain = this.terrain;
+        const random = this.random;
+        const kit = new BuildingKit(terrain, random, this.batches.walls, this.batches.trim, this.colliders);
+        this.kit = kit;
 
-        const bladeGeometry = new THREE.PlaneGeometry(0.22, 0.75);
-        bladeGeometry.translate(0, 0.36, 0);
+        // Keep the start point and the road clear.
+        kit.reserve(0, 0, 40);
 
-        const count = 15000;
-        const grass = new THREE.InstancedMesh(
-            bladeGeometry,
-            grassMaterial,
-            count
-        );
+        // Village mosque near the middle.
+        const mosque = { x: VILLAGE.x - 8, z: VILLAGE.z + 18 };
+        kit.mosque(mosque.x, mosque.z, 0.12);
+        kit.reserve(mosque.x - 3, mosque.z, 13);
 
-        const dummy = new THREE.Object3D();
-        let placed = 0;
-        let attempts = 0;
+        // Village houses on a loose grid of lots, with lanes between.
+        const yaw = 0.12;
+        const spacing = 17;
+        const c = Math.cos(yaw);
+        const s = Math.sin(yaw);
+        for (let gz = -7; gz <= 7; gz++) {
+            for (let gx = -7; gx <= 7; gx++) {
+                const lx = gx * spacing + (random() - 0.5) * 3;
+                const lz = gz * spacing + (random() - 0.5) * 3;
+                const x = VILLAGE.x + lx * c + lz * s;
+                const z = VILLAGE.z - lx * s + lz * c;
 
-        while (placed < count && attempts < count * 3) {
-            attempts++;
+                if (Math.hypot(x - VILLAGE.x, z - VILLAGE.z) > VILLAGE.radius) continue;
+                if (terrain.roadDistance(x, z) < 13) continue;
+                if (terrain.wadiDistance(x, z) < 42) continue;
+                if (random() < 0.24) continue;
+                if (!kit.isFree(x, z, 7)) continue;
 
-            const x = (this.random() - 0.5) * 850;
-            const z = (this.random() - 0.5) * 850;
-
-            if (this.roadDistance(x, z) < 6) continue;
-
-            const scale = 0.5 + this.random() * 1.0;
-
-            dummy.position.set(
-                x,
-                this.getHeightAt(x, z),
-                z
-            );
-            dummy.rotation.set(
-                (this.random() - 0.5) * 0.15,
-                this.random() * Math.PI,
-                (this.random() - 0.5) * 0.15
-            );
-            dummy.scale.set(scale, scale, scale);
-            dummy.updateMatrix();
-
-            grass.setMatrixAt(placed++, dummy.matrix);
-        }
-
-        grass.count = placed;
-        grass.instanceMatrix.needsUpdate = true;
-        this.scene.add(grass);
-    }
-
-    addForests() {
-        const count = 210;
-        const positions = [];
-
-        let attempts = 0;
-        while (positions.length < count && attempts < count * 5) {
-            attempts++;
-
-            const x = (this.random() - 0.5) * 850;
-            const z = (this.random() - 0.5) * 850;
-
-            if (this.roadDistance(x, z) < 16) continue;
-
-            positions.push({
-                x,
-                z,
-                scale: 0.75 + this.random() * 0.9
-            });
-        }
-
-        const trunk = new THREE.InstancedMesh(
-            new THREE.CylinderGeometry(0.18, 0.3, 4, 8),
-            new THREE.MeshStandardMaterial({ color: 0x59432d }),
-            positions.length
-        );
-
-        const foliageGeometry = new THREE.ConeGeometry(2.1, 4.2, 9);
-        const foliageMaterial = new THREE.MeshStandardMaterial({
-            color: 0x385337,
-            roughness: 1
-        });
-
-        const foliage = new THREE.InstancedMesh(
-            foliageGeometry,
-            foliageMaterial,
-            positions.length * 3
-        );
-
-        const dummy = new THREE.Object3D();
-
-        positions.forEach((p, i) => {
-            const y = this.getHeightAt(p.x, p.z);
-
-            // The trunk is solid; the foliage is not.
-            this.colliders.push(makeCircle(
-                p.x, p.z,
-                0.45 * p.scale,
-                y - 1,
-                y + 4 * p.scale,
-                true
-            ));
-
-            dummy.position.set(p.x, y + 2 * p.scale, p.z);
-            dummy.scale.setScalar(p.scale);
-            dummy.rotation.set(0, this.random() * Math.PI, 0);
-            dummy.updateMatrix();
-            trunk.setMatrixAt(i, dummy.matrix);
-
-            for (let layer = 0; layer < 3; layer++) {
-                dummy.position.set(
-                    p.x,
-                    y + (3.3 + layer * 1.15) * p.scale,
-                    p.z
-                );
-                dummy.scale.set(
-                    p.scale * (1.05 - layer * 0.2),
-                    p.scale,
-                    p.scale * (1.05 - layer * 0.2)
-                );
-                dummy.rotation.set(0, this.random() * Math.PI, 0);
-                dummy.updateMatrix();
-
-                foliage.setMatrixAt(i * 3 + layer, dummy.matrix);
+                const facing = yaw + [0, Math.PI / 2, Math.PI, -Math.PI / 2][Math.floor(random() * 4)];
+                kit.house(x, z, facing);
+                kit.reserve(x, z, 7);
             }
-        });
-
-        trunk.castShadow = true;
-        foliage.castShadow = true;
-        this.scene.add(trunk, foliage);
-    }
-
-    addBushes() {
-        const count = 650;
-
-        const bush = new THREE.InstancedMesh(
-            new THREE.IcosahedronGeometry(1, 1),
-            new THREE.MeshStandardMaterial({
-                color: 0x465f35,
-                roughness: 1
-            }),
-            count
-        );
-
-        const dummy = new THREE.Object3D();
-        let placed = 0;
-        let attempts = 0;
-
-        while (placed < count && attempts < count * 4) {
-            attempts++;
-
-            const x = (this.random() - 0.5) * 850;
-            const z = (this.random() - 0.5) * 850;
-
-            if (this.roadDistance(x, z) < 7) continue;
-
-            const s = 0.5 + this.random() * 1.1;
-
-            dummy.position.set(
-                x,
-                this.getHeightAt(x, z) + s * 0.55,
-                z
-            );
-            dummy.rotation.set(
-                this.random(),
-                this.random() * Math.PI,
-                this.random()
-            );
-            dummy.scale.set(s * 1.3, s, s * 1.2);
-            dummy.updateMatrix();
-
-            bush.setMatrixAt(placed++, dummy.matrix);
         }
 
-        bush.count = placed;
-        bush.castShadow = true;
-        this.scene.add(bush);
-    }
-
-    addRocks() {
-        const count = 280;
-
-        const rocks = new THREE.InstancedMesh(
-            new THREE.DodecahedronGeometry(1, 1),
-            new THREE.MeshStandardMaterial({
-                color: 0x77766b,
-                roughness: 1
-            }),
-            count
-        );
-
-        const dummy = new THREE.Object3D();
-
-        for (let i = 0; i < count; i++) {
-            const x = (this.random() - 0.5) * 850;
-            const z = (this.random() - 0.5) * 850;
-            const s = 0.4 + this.random() * 1.5;
-
-            dummy.position.set(
-                x,
-                this.getHeightAt(x, z) + s * 0.35,
-                z
-            );
-            dummy.rotation.set(
-                this.random(),
-                this.random() * Math.PI,
-                this.random()
-            );
-            const sx = s * (0.8 + this.random());
-
-            dummy.scale.set(
-                sx,
-                s * 0.65,
-                s
-            );
-            dummy.updateMatrix();
-
-            rocks.setMatrixAt(i, dummy.matrix);
-
-            // Shells hit every rock. Tanks drive over small ones
-            // and are stopped by big ones.
-            const groundY = this.getHeightAt(x, z);
-            this.colliders.push(makeCircle(
-                x, z,
-                Math.max(sx, s) * 0.85,
-                groundY - 1,
-                groundY + s * 0.95,
-                s > 1.0
-            ));
-        }
-
-        rocks.castShadow = true;
-        rocks.receiveShadow = true;
-        this.scene.add(rocks);
-    }
-
-    addBuildings() {
-        const wallMaterial = new THREE.MeshStandardMaterial({
-            color: 0xaaa18a,
-            roughness: 0.95
-        });
-
-        const roofMaterial = new THREE.MeshStandardMaterial({
-            color: 0x55483b,
-            roughness: 1
-        });
-
-        const woodMaterial = new THREE.MeshStandardMaterial({
-            color: 0x594633
-        });
-
-        const windowMaterial = new THREE.MeshStandardMaterial({
-            color: 0x293c40,
-            roughness: 0.35
-        });
-
-        for (let i = 0; i < 24; i++) {
-            const group = new THREE.Group();
-
-            const x = 75 + this.random() * 100;
-            const z = 85 + this.random() * 100;
-            const w = 5 + this.random() * 4;
-            const h = 3.5 + this.random() * 2;
-            const l = 5 + this.random() * 5;
-
-            const building = new THREE.Mesh(
-                new THREE.BoxGeometry(w, h, l),
-                wallMaterial
-            );
-            building.position.y = h / 2;
-            building.castShadow = true;
-            building.receiveShadow = true;
-            group.add(building);
-
-            const roof = new THREE.Mesh(
-                new THREE.ConeGeometry(
-                    Math.max(w, l) * 0.72,
-                    2.5,
-                    4
-                ),
-                roofMaterial
-            );
-            roof.position.y = h + 1;
-            roof.rotation.y = Math.PI / 4;
-            roof.scale.set(1, 0.8, l / w);
-            roof.castShadow = true;
-            group.add(roof);
-
-            const door = new THREE.Mesh(
-                new THREE.BoxGeometry(0.9, 1.8, 0.08),
-                woodMaterial
-            );
-            door.position.set(0, 0.9, -l / 2 - 0.05);
-            group.add(door);
-
+        // A few houses strung along the road at the village edge.
+        for (let z = VILLAGE.z - 110; z < VILLAGE.z + 80; z += 22) {
             for (const side of [-1, 1]) {
-                const window = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.85, 0.9, 0.09),
-                    windowMaterial
-                );
-                window.position.set(
-                    side * w * 0.28,
-                    h * 0.58,
-                    -l / 2 - 0.06
-                );
-                group.add(window);
-            }
-
-            const groundY = this.getHeightAt(x, z);
-            const angle = this.random() * Math.PI * 2;
-
-            group.position.set(x, groundY, z);
-            group.rotation.y = angle;
-            this.scene.add(group);
-
-            // Walls plus the roof, which reaches about 2 m above them.
-            this.colliders.push(makeBox(
-                x, z, w, l, angle,
-                groundY - 2,
-                groundY + h + 2
-            ));
-        }
-
-        // Larger industrial buildings
-        for (let i = 0; i < 4; i++) {
-            const x = -100 + i * 15;
-            const z = 150;
-
-            const warehouse = new THREE.Mesh(
-                new THREE.BoxGeometry(13, 7, 18),
-                wallMaterial
-            );
-            warehouse.position.set(
-                x,
-                this.getHeightAt(x, z) + 3.5,
-                z
-            );
-            warehouse.castShadow = true;
-            warehouse.receiveShadow = true;
-            this.scene.add(warehouse);
-
-            const roof = new THREE.Mesh(
-                new THREE.BoxGeometry(13.8, 0.5, 18.8),
-                roofMaterial
-            );
-            roof.position.set(
-                x,
-                this.getHeightAt(x, z) + 7.2,
-                z
-            );
-            this.scene.add(roof);
-
-            this.colliders.push(makeBox(
-                x, z, 13.8, 18.8, 0,
-                this.getHeightAt(x, z) - 2,
-                this.getHeightAt(x, z) + 7.5
-            ));
-        }
-    }
-
-    addFences() {
-        const postMaterial = new THREE.MeshStandardMaterial({
-            color: 0x514432
-        });
-
-        for (let row = 0; row < 8; row++) {
-            const startX = 95 + row * 5;
-            const startZ = 75;
-
-            for (let i = 0; i < 10; i++) {
-                const x = startX + i * 2;
-                const z = startZ;
-
-                const post = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.15, 1.1, 0.15),
-                    postMaterial
-                );
-                post.position.set(
-                    x,
-                    this.getHeightAt(x, z) + 0.55,
-                    z
-                );
-                this.scene.add(post);
+                if (random() < 0.35) continue;
+                const roadX = terrain.roadX(z);
+                const x = roadX + side * (13 + random() * 3);
+                if (terrain.wadiDistance(x, z) < 42 || !kit.isFree(x, z, 6.5)) continue;
+                const along = Math.atan2(terrain.roadX(z + 1) - terrain.roadX(z - 1), 2);
+                kit.house(x, z, along + (side > 0 ? -Math.PI / 2 : Math.PI / 2), { w: 8 + random() * 3, d: 7 + random() * 2 });
+                kit.reserve(x, z, 6.5);
             }
         }
+
+        // Hamlet below the western hill, with a domed tomb.
+        for (let i = 0; i < 9; i++) {
+            const a = random() * Math.PI * 2;
+            const r = 10 + random() * (HAMLET.radius - 15);
+            const x = HAMLET.x + Math.sin(a) * r;
+            const z = HAMLET.z + Math.cos(a) * r;
+            if (!kit.isFree(x, z, 7)) continue;
+            kit.house(x, z, random() * Math.PI * 2);
+            kit.reserve(x, z, 7);
+        }
+        kit.tomb(HAMLET.x - 40, HAMLET.z + 35, 0.4);
+        kit.reserve(HAMLET.x - 40, HAMLET.z + 35, 5);
+
+        // Abandoned buildings to the east.
+        for (let i = 0; i < 9; i++) {
+            const a = random() * Math.PI * 2;
+            const r = random() * RUINS.radius;
+            const x = RUINS.x + Math.sin(a) * r;
+            const z = RUINS.z + Math.cos(a) * r;
+            if (!kit.isFree(x, z, 6)) continue;
+            kit.ruin(x, z, 0.5 + (random() - 0.5) * 0.3);
+            kit.reserve(x, z, 6);
+        }
+
+        // A lone tomb on the eastern hill top.
+        kit.tomb(600, -320, 1.1);
     }
 
-    addDistantMountains() {
-        const material = new THREE.MeshStandardMaterial({
-            color: 0x718078,
-            roughness: 1
-        });
+    addTelegraphLine() {
+        const terrain = this.terrain;
+        const wood = new THREE.Color(0x5b4a37);
+        const ceramic = new THREE.Color(0xd8d4c8);
+        const pole = new THREE.CylinderGeometry(1, 1, 1, 6);
+        const tops = [];
 
-        for (let i = 0; i < 35; i++) {
-            const radius = 25 + this.random() * 45;
-            const height = 35 + this.random() * 75;
+        for (let z = -this.mapLimit - 200; z <= this.mapLimit + 200; z += 48) {
+            const x = terrain.roadX(z) + 9.5;
+            if (terrain.wadiDistance(x, z) < 18) continue;
+            const ground = terrain.getHeightAt(x, z);
+            const lean = (this.random() - 0.5) * 0.05;
+            this.batches.trunks.add(pole, place(x, ground + 3.6, z, 0.12, 7.6, 0.12, 0, lean), wood);
+            const along = Math.atan2(terrain.roadX(z + 1) - terrain.roadX(z - 1), 2);
+            this.batches.trunks.add(new THREE.BoxGeometry(1, 1, 1),
+                place(x, ground + 7.0, z, 1.7, 0.12, 0.12, along), wood);
+            const wires = [];
+            for (const o of [-0.7, 0, 0.7]) {
+                const wx = x + Math.cos(along) * o;
+                const wz = z - Math.sin(along) * o;
+                const wy = ground + 7.25 + (o === 0 ? 0.35 : 0);
+                this.batches.trim.add(pole, place(wx, wy - 0.12, wz, 0.05, 0.2, 0.05), ceramic);
+                wires.push(new THREE.Vector3(wx, wy, wz));
+            }
+            tops.push(wires);
+            this.colliders.push(makeCircle(x, z, 0.2, ground - 1, ground + 7.4, false));
+        }
 
-            const mountain = new THREE.Mesh(
-                new THREE.ConeGeometry(radius, height, 8),
-                material
-            );
+        // Sagging wires between neighbouring poles.
+        const points = [];
+        for (let i = 1; i < tops.length; i++) {
+            const a = tops[i - 1];
+            const b = tops[i];
+            if (a[0].distanceTo(b[0]) > 60) continue;
+            for (let w = 0; w < 3; w++) {
+                const steps = 8;
+                for (let k = 0; k < steps; k++) {
+                    for (const t of [k / steps, (k + 1) / steps]) {
+                        const p = a[w].clone().lerp(b[w], t);
+                        p.y -= Math.sin(Math.PI * t) * 0.9;
+                        points.push(p);
+                    }
+                }
+            }
+        }
+        const wires = new THREE.LineSegments(
+            new THREE.BufferGeometry().setFromPoints(points),
+            new THREE.LineBasicMaterial({ color: 0x2c2a26, transparent: true, opacity: 0.7 })
+        );
+        this.scene.add(wires);
+    }
 
-            mountain.position.set(
-                (this.random() - 0.5) * 1000,
-                height / 2 - 8,
-                -480 - this.random() * 180
-            );
+    addNature() {
+        const terrain = this.terrain;
+        const random = this.random;
+        const kit = this.kit;
+        const veg = new Vegetation(terrain, random, this.batches, this.colliders);
+        const limit = this.mapLimit + 250;
+        const clearOfStart = (x, z, r) => Math.hypot(x, z) > r;
+        const clearOfRoad = (x, z, r) => terrain.roadDistance(x, z) > r;
 
-            mountain.rotation.y = this.random() * Math.PI;
-            this.scene.add(mountain);
+        // Date palms: the oasis along the wadi banks, plus village yards.
+        let planted = 0;
+        for (let tries = 0; tries < 4000 && planted < 95; tries++) {
+            const x = OASIS.x + (random() - 0.5) * 460;
+            const z = terrain.wadiZ(x) + (random() - 0.5) * 70;
+            const dw = terrain.wadiDistance(x, z);
+            if (dw < 6 || dw > 36) continue;
+            if (!clearOfRoad(x, z, 9) || !kit.isFree(x, z, 2.5)) continue;
+            // Thicker groves near the oasis centre.
+            if (random() > 1.2 - Math.abs(x - OASIS.x) / 260) continue;
+            veg.palm(x, z);
+            kit.reserve(x, z, 2.5);
+            planted++;
+        }
+        for (let tries = 0; tries < 600 && planted < 130; tries++) {
+            const a = random() * Math.PI * 2;
+            const r = random() * VILLAGE.radius;
+            const x = VILLAGE.x + Math.sin(a) * r;
+            const z = VILLAGE.z + Math.cos(a) * r;
+            if (!clearOfRoad(x, z, 9) || !kit.isFree(x, z, 3)) continue;
+            veg.palm(x, z, 5 + random() * 5);
+            kit.reserve(x, z, 3);
+            planted++;
+        }
+        for (let i = 0; i < 12; i++) {
+            const a = random() * Math.PI * 2;
+            const r = random() * (HAMLET.radius + 20);
+            const x = HAMLET.x + Math.sin(a) * r;
+            const z = HAMLET.z + Math.cos(a) * r;
+            if (!kit.isFree(x, z, 3)) continue;
+            veg.palm(x, z);
+            kit.reserve(x, z, 3);
+        }
+
+        // Umbrella acacias in the wadi and scattered on the plain.
+        for (let tries = 0, count = 0; tries < 3000 && count < 70; tries++) {
+            const x = (random() - 0.5) * 2 * limit;
+            const inWadi = random() < 0.6;
+            const z = inWadi ? terrain.wadiZ(x) + (random() - 0.5) * 30 : (random() - 0.5) * 2 * limit;
+            if (!clearOfStart(x, z, 45) || !clearOfRoad(x, z, 8) || !kit.isFree(x, z, 4)) continue;
+            if (terrain.slopeAt(x, z) > 0.25) continue;
+            veg.acacia(x, z);
+            kit.reserve(x, z, 4);
+            count++;
+        }
+
+        // Rocks: boulder fields on the escarpment and hills, scattered
+        // stones everywhere else.
+        const rockTones = [0x9a7657, 0x86664b, 0xa98a69, 0x7a5d46, 0xb09474];
+        const rockColour = () => new THREE.Color(rockTones[Math.floor(random() * rockTones.length)])
+            .multiplyScalar(0.9 + random() * 0.2);
+
+        for (let tries = 0, count = 0; tries < 30000 && count < 900; tries++) {
+            const x = (random() - 0.5) * 2 * limit;
+            const z = (random() - 0.5) * 2 * limit;
+            const masks = terrain.getMasks(x, z);
+            const slope = terrain.slopeAt(x, z);
+            const chance = masks.rock * 0.8 + Math.min(1, slope * 1.5) * 0.5 + 0.02;
+            if (random() > chance) continue;
+            if (!clearOfStart(x, z, 40) || !clearOfRoad(x, z, 7) || masks.settled > 0.3) continue;
+            if (!kit.isFree(x, z, 1)) continue;
+            const size = 0.4 + Math.pow(random(), 2.2) * 3.8;
+            veg.boulder(x, z, size, rockColour());
+            count++;
+        }
+
+        for (let i = 0; i < 2600; i++) {
+            const x = (random() - 0.5) * 2 * limit;
+            const z = (random() - 0.5) * 2 * limit;
+            if (!clearOfRoad(x, z, 5)) continue;
+            if (terrain.getMasks(x, z).dune > 0.5) continue;
+            veg.stone(x, z, 0.12 + random() * 0.35, rockColour());
+        }
+
+        // Scrub and dry grass; most of it in the wadi, sparse on dunes.
+        for (let i = 0; i < 5200; i++) {
+            const x = (random() - 0.5) * 2 * limit;
+            const inWadi = random() < 0.3;
+            const z = inWadi ? terrain.wadiZ(x) + (random() - 0.5) * 60 : (random() - 0.5) * 2 * limit;
+            if (!clearOfRoad(x, z, 5) || !clearOfStart(x, z, 8)) continue;
+            const masks = terrain.getMasks(x, z);
+            if (masks.dune > 0.4 && random() < 0.8) continue;
+            if (masks.rock > 0.6 && random() < 0.6) continue;
+            if (!kit.isFree(x, z, 0.5)) continue;
+            if (random() < 0.45) veg.scrub(x, z);
+            else veg.grassTuft(x, z);
         }
     }
 
     render() {
+        if (this.followTarget) {
+            const t = this.followTarget;
+            // Snap to whole shadow texels so shadows don't shimmer.
+            const texel = 220 / 2048;
+            const fx = Math.round(t.x / texel) * texel;
+            const fz = Math.round(t.z / texel) * texel;
+            this.sun.target.position.set(fx, t.y, fz);
+            this.sun.position.set(fx, t.y, fz).addScaledVector(SUN_DIRECTION, 250);
+            this.sun.target.updateMatrixWorld();
+        }
+        this.sky.position.copy(this.camera.position);
         this.renderer.render(this.scene, this.camera);
     }
+}
+
+// Neutral grain texture that multiplies the vertex colours.
+function makeGrainTexture(size, spread, seed) {
+    if (typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    if (!canvas || !canvas.getContext) return null;
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !ctx.createImageData) return null;
+    const image = ctx.createImageData(size, size);
+    if (!image || !image.data) return null;
+
+    const random = makeRandom(seed * 7919);
+    const noise = makeNoise(seed);
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            const i = y * size + x;
+            // Tileable blotches plus fine grain.
+            const u = x / size * 8;
+            const v = y / size * 8;
+            const blotch = (noise.value(u, v) * 0.5 + noise.value(u * 2.3, v * 2.3) * 0.3);
+            const value = 238 + blotch * spread * 0.4 - random() * spread * 0.5;
+            image.data[i * 4] = value;
+            image.data[i * 4 + 1] = value;
+            image.data[i * 4 + 2] = value - 3;
+            image.data[i * 4 + 3] = 255;
+        }
+    }
+    ctx.putImageData(image, 0, 0);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
 }

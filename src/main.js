@@ -15,6 +15,7 @@ import { Hud } from "./ui/Hud.js";
 const container = document.getElementById("game-container");
 const world = new World(container);
 const player = new Tank3D(world.scene);
+world.followTarget = player.hull.position;
 
 const camera = world.camera;
 const scene = world.scene;
