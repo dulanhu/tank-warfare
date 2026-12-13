@@ -7,8 +7,10 @@ export class Tank3D {
         this.speed = 0;
         this.trackSystems = [];
 
-        this.minGunElevation = THREE.MathUtils.degToRad(-4);
-        this.maxGunElevation = THREE.MathUtils.degToRad(17);
+        // Gun depression and elevation of the real T-54 (degrees from level).
+        // Positive means up.
+        this.minGunElevation = THREE.MathUtils.degToRad(-5);
+        this.maxGunElevation = THREE.MathUtils.degToRad(18);
 
         this.green = new THREE.MeshStandardMaterial({
             color: 0x43543a,
@@ -742,8 +744,10 @@ export class Tank3D {
         this.hull.position.z = z;
     }
 
+    // angle is in radians, positive raises the barrel.
     setGunElevation(angle) {
-        this.gun.rotation.x = THREE.MathUtils.clamp(
+        // A positive X rotation tips the barrel down, so flip the sign.
+        this.gun.rotation.x = -THREE.MathUtils.clamp(
             angle,
             this.minGunElevation,
             this.maxGunElevation

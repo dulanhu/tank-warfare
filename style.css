@@ -213,3 +213,66 @@ canvas {
     width: 100%;
     height: 100%;
 }
+
+/* Weapon readout, bottom left */
+#weapon-panel {
+    position: fixed;
+    left: 20px;
+    bottom: 60px;
+    z-index: 101;
+    color: #f0ead8;
+    font: 600 12px Arial, sans-serif;
+    text-shadow: 1px 1px 2px #000;
+    pointer-events: none;
+    min-width: 210px;
+}
+
+#weapon-panel .shell-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 3px 6px;
+    opacity: 0.6;
+}
+
+#weapon-panel .shell-row.selected {
+    opacity: 1;
+    background: rgba(0, 0, 0, 0.35);
+    border-left: 3px solid #ffb34c;
+}
+
+#weapon-panel .key {
+    display: inline-block;
+    width: 16px;
+    text-align: center;
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    border-radius: 2px;
+}
+
+#weapon-panel .name {
+    flex: 1;
+}
+
+#weapon-panel .shell-status {
+    margin-top: 6px;
+    padding-left: 6px;
+    color: #ffb34c;
+}
+
+#controls-help {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 101;
+    color: #fff;
+    font: 13px Arial, sans-serif;
+    text-shadow: 1px 1px 3px #000;
+    pointer-events: none;
+    white-space: nowrap;
+    transition: opacity 0.4s;
+}
+
+#controls-help.dim {
+    opacity: 0.35;
+}
