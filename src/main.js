@@ -1,3 +1,4 @@
+
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
 import { World } from "./world.js";
 import { Tank3D } from "./entities/Tank3D.js";
@@ -19,7 +20,6 @@ let targetGunElevation = 0;
 let speed = 0;
 let reloadTimer = 0;
 
-// Mouse position controls camera orbit.
 let mouseX = 0;
 let mouseY = 0;
 let cameraYawOffset = 0;
@@ -40,6 +40,8 @@ const CAMERA_PITCH_RANGE = 0.65;
 
 const clock = new THREE.Clock();
 const raycaster = new THREE.Raycaster();
+
+// Aim from the CENTER of the screen.
 const mouse = new THREE.Vector2(0, 0);
 
 const shells = [];
@@ -65,33 +67,6 @@ const ui = document.createElement("div");
 
 ui.innerHTML = `
 <style>
-#mouse-reticle {
-    position: fixed;
-    left: 50%;
-    top: 50%;
-    width: 30px;
-    height: 30px;
-    transform: translate(-50%, -50%);
-    pointer-events: none;
-    z-index: 101;
-}
-#mouse-reticle:before,
-#mouse-reticle:after {
-    content: "";
-    position: absolute;
-    background: white;
-    box-shadow: 0 0 4px black;
-}
-#mouse-reticle:before {
-    width: 2px;
-    height: 30px;
-    left: 14px;
-}
-#mouse-reticle:after {
-    width: 30px;
-    height: 2px;
-    top: 14px;
-}
 #gun-reticle {
     position: fixed;
     left: 50%;
@@ -157,12 +132,14 @@ ui.innerHTML = `
     pointer-events: none;
 }
 </style>
-<div id="mouse-reticle"></div>
+
 <div id="gun-reticle"></div>
+
 <div id="reload-container">
     <div id="reload-ring"></div>
     <div id="reload-label">READY</div>
 </div>
+
 <div id="shoot-help">
     MOVE MOUSE TO AIM · LEFT CLICK TO FIRE · WASD TO DRIVE
 </div>
@@ -170,7 +147,6 @@ ui.innerHTML = `
 
 document.body.appendChild(ui);
 
-const mouseReticle = document.getElementById("mouse-reticle");
 const gunReticle = document.getElementById("gun-reticle");
 const reloadRing = document.getElementById("reload-ring");
 const reloadLabel = document.getElementById("reload-label");
@@ -190,19 +166,13 @@ window.addEventListener("blur", () => {
     keys = {};
 });
 
-// Mouse
+// Mouse controls camera direction.
 document.addEventListener("mousemove", e => {
     mouseX = (e.clientX / window.innerWidth) * 2 - 1;
     mouseY = -(e.clientY / window.innerHeight) * 2 + 1;
-
-    mouse.x = mouseX;
-    mouse.y = mouseY;
-
-    mouseReticle.style.left = e.clientX + "px";
-    mouseReticle.style.top = e.clientY + "px";
 });
 
-// Terrain aiming
+// Terrain aiming: always aim through screen center.
 function getMouseWorldPosition() {
     raycaster.setFromCamera(mouse, camera);
 
@@ -259,7 +229,7 @@ function getMouseWorldPosition() {
     return ray.origin.clone().addScaledVector(ray.direction, 200);
 }
 
-// Aim turret and cannon
+// Aim turret and cannon at the center-screen target.
 function updateMouseAim() {
     const target = getMouseWorldPosition();
 
@@ -336,7 +306,8 @@ function updateTurret(deltaTime) {
     player.setGunElevation(gunElevation);
 }
 
-// Camera orbit
+// Camera follows the mouse direction.
+// The center of the screen is now the aiming direction.
 function updateCamera(deltaTime) {
     const tankPosition = new THREE.Vector3();
     player.hull.getWorldPosition(tankPosition);
@@ -359,7 +330,6 @@ function updateCamera(deltaTime) {
     cameraPitch +=
         (desiredPitch - cameraPitch) * smoothing;
 
-    // FIX: Addition prevents the camera orbit from being reversed.
     const cameraYaw = hullYaw + cameraYawOffset;
 
     const horizontalDistance =
@@ -376,15 +346,23 @@ function updateCamera(deltaTime) {
 
     camera.position.lerp(desiredPosition, smoothing);
 
-    const lookTarget = tankPosition.clone();
-    lookTarget.y += 1.7;
+    // Look forward along the camera's aiming direction,
+    // instead of looking back at the tank.
+    const aimDirection = new THREE.Vector3(
+        Math.sin(cameraYaw) * Math.cos(cameraPitch),
+        Math.sin(cameraPitch),
+        Math.cos(cameraYaw) * Math.cos(cameraPitch)
+    );
+
+    const lookTarget = tankPosition.clone()
+        .addScaledVector(aimDirection, 200);
 
     camera.up.set(0, 1, 0);
     camera.lookAt(lookTarget);
     camera.updateMatrixWorld();
 }
 
-// Green reticle follows actual barrel direction.
+// Green reticle shows where the barrel is actually pointing.
 function updateGunReticle() {
     const muzzle = player.getMuzzlePosition();
     const direction = player.getShotDirection();
