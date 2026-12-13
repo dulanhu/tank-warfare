@@ -5,6 +5,8 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.m
 // With worldUV set, texture coordinates come from world position
 // (one texture repeat per worldUV metres), so tiling textures line up.
 
+const UNROLLED = new WeakMap();
+
 export class GeometryBatch {
     constructor({ worldUV = 0 } = {}) {
         this.worldUV = worldUV;
@@ -20,7 +22,12 @@ export class GeometryBatch {
     }
 
     add(geometry, matrix, color) {
-        const source = geometry.index ? geometry.toNonIndexed() : geometry;
+        // Indexed shapes are unrolled once and the copy reused.
+        let source = geometry;
+        if (geometry.index) {
+            source = UNROLLED.get(geometry);
+            if (!source) UNROLLED.set(geometry, source = geometry.toNonIndexed());
+        }
         const position = source.attributes.position;
         const normal = source.attributes.normal;
         const uv = source.attributes.uv;
@@ -65,7 +72,6 @@ export class GeometryBatch {
             this.flipLast(position.count);
         }
 
-        if (source !== geometry) source.dispose();
     }
 
     flipLast(count) {

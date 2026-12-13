@@ -133,7 +133,8 @@ export function resolveCircle(colliders, x, z, r) {
     let totalZ = 0;
     let hit = false;
 
-    for (const collider of colliders) {
+    const list = colliders.grid ? nearby(colliders.grid, x - r - 4, z - r - 4, x + r + 4, z + r + 4) : colliders;
+    for (const collider of list) {
         if (!collider.blocksTank) continue;
 
         const push = circlePenetration(
@@ -241,10 +242,16 @@ function segmentVsBox(collider, a, b) {
 
 // Finds the first collider a moving point (a shell) hits between a and b.
 // a and b are {x, y, z}. Returns { t, collider } or null.
-export function raycastSegment(colliders, a, b) {
+// mode: "shell" (default) skips colliders that only block the view, like
+// thick hedges; "sight" counts them too; "drive" only counts what stops a
+// tank.
+export function raycastSegment(colliders, a, b, mode = "shell") {
     let best = null;
 
-    for (const collider of colliders) {
+    const list = colliders.grid ? alongSegment(colliders.grid, a, b) : colliders;
+    for (const collider of list) {
+        if (collider.sightOnly && mode === "shell") continue;
+        if (mode === "drive" && !collider.blocksTank) continue;
         const t = collider.type === "circle"
             ? segmentVsCircle(collider, a, b)
             : segmentVsBox(collider, a, b);
@@ -255,4 +262,98 @@ export function raycastSegment(colliders, a, b) {
     }
 
     return best;
+}
+
+// --- Spatial index ----------------------------------------------------
+// A map can have thousands of colliders (every tree trunk and wall), so
+// once a world is built its list gets a grid: each query then only looks
+// at the cells it passes through. Colliders added later are kept in a
+// small list that is always checked.
+
+const GRID_CELL = 32;
+let stamp = 0;
+
+function extent(c) {
+    return c.type === "circle" ? c.r : Math.hypot(c.hw, c.hl);
+}
+
+export function indexColliders(colliders) {
+    const cells = new Map();
+    for (const c of colliders) {
+        const e = extent(c);
+        const x0 = Math.floor((c.x - e) / GRID_CELL);
+        const x1 = Math.floor((c.x + e) / GRID_CELL);
+        const z0 = Math.floor((c.z - e) / GRID_CELL);
+        const z1 = Math.floor((c.z + e) / GRID_CELL);
+        for (let ix = x0; ix <= x1; ix++) {
+            for (let iz = z0; iz <= z1; iz++) {
+                const key = ix * 65536 + iz;
+                let cell = cells.get(key);
+                if (!cell) cells.set(key, cell = []);
+                cell.push(c);
+            }
+        }
+    }
+    const grid = { cells, count: colliders.length, extra: [] };
+    // Hidden so it doesn't show up when the list is copied or walked.
+    Object.defineProperty(colliders, "grid", { value: grid, configurable: true, writable: true });
+    const push = colliders.push;
+    Object.defineProperty(colliders, "push", {
+        configurable: true,
+        writable: true,
+        value(...items) {
+            grid.extra.push(...items);
+            return push.apply(this, items);
+        }
+    });
+    return grid;
+}
+
+function collect(grid, ix, iz, out, mark) {
+    const cell = grid.cells.get(ix * 65536 + iz);
+    if (!cell) return;
+    for (const c of cell) {
+        if (c._stamp === mark) continue;
+        c._stamp = mark;
+        out.push(c);
+    }
+}
+
+function nearby(grid, minX, minZ, maxX, maxZ) {
+    const mark = ++stamp;
+    const out = [];
+    const x0 = Math.floor(minX / GRID_CELL);
+    const x1 = Math.floor(maxX / GRID_CELL);
+    const z0 = Math.floor(minZ / GRID_CELL);
+    const z1 = Math.floor(maxZ / GRID_CELL);
+    for (let ix = x0; ix <= x1; ix++) {
+        for (let iz = z0; iz <= z1; iz++) collect(grid, ix, iz, out, mark);
+    }
+    for (const c of grid.extra) out.push(c);
+    return out;
+}
+
+// Cells along a segment, plus their neighbours (walked in half-cell steps).
+function alongSegment(grid, a, b) {
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    if (length < GRID_CELL) {
+        return nearby(grid, Math.min(a.x, b.x) - 4, Math.min(a.z, b.z) - 4, Math.max(a.x, b.x) + 4, Math.max(a.z, b.z) + 4);
+    }
+    const mark = ++stamp;
+    const out = [];
+    const steps = Math.ceil(length / (GRID_CELL * 0.5));
+    let lastKey = null;
+    for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const cx = Math.floor((a.x + (b.x - a.x) * t) / GRID_CELL);
+        const cz = Math.floor((a.z + (b.z - a.z) * t) / GRID_CELL);
+        const key = cx * 65536 + cz;
+        if (key === lastKey) continue;
+        lastKey = key;
+        for (let dx = -1; dx <= 1; dx++) {
+            for (let dz = -1; dz <= 1; dz++) collect(grid, cx + dx, cz + dz, out, mark);
+        }
+    }
+    for (const c of grid.extra) out.push(c);
+    return out;
 }

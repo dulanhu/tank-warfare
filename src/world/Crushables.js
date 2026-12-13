@@ -1,7 +1,7 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
 import { GeometryBatch, place } from "./GeometryBatch.js";
 import { resolveCircle } from "../systems/Collision.js";
-import { FARM, VILLAGE, RUINS, CAMP, SPAWNS } from "./layout.js";
+import { FARM, VILLAGE, RUINS, CAMP } from "./layout.js";
 
 // Light things a tank simply drives over: wooden fences, crates, oil
 // drums and tents. They don't stop tanks or shells. When a hull rolls
@@ -10,6 +10,10 @@ import { FARM, VILLAGE, RUINS, CAMP, SPAWNS } from "./layout.js";
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 const DRUM = new THREE.CylinderGeometry(1, 1, 1, 12);
+const BLOB = new THREE.IcosahedronGeometry(1, 0);
+const LEAFY = new THREE.IcosahedronGeometry(1, 1);
+const CONE = new THREE.ConeGeometry(1, 1, 7);
+const STEM = new THREE.CylinderGeometry(1, 1, 1, 6);
 
 const HULL_HALF_WIDTH = 1.7;
 const HULL_HALF_LENGTH = 3.3;
@@ -67,6 +71,108 @@ function tentShape() {
     return b;
 }
 
+// --- Plants a tank pushes over or flattens ------------------------------
+
+function bushShape(colour = 0x4e6a34, size = 1.3) {
+    const b = new GeometryBatch();
+    const c = new THREE.Color(colour);
+    const parts = [[0, 0.75, 0, 1], [0.6, 0.6, 0.3, 0.8], [-0.5, 0.55, -0.4, 0.85], [-0.3, 1.1, 0.4, 0.7]];
+    for (const [x, y, z, r] of parts) {
+        b.add(BLOB, place(x * size, y * size, z * size, r * size, r * size * 0.8, r * size), c.clone().multiplyScalar(0.85 + (x + z + 2) * 0.06));
+    }
+    return b;
+}
+
+// A 3 m length of thick hedge: hawthorn, hazel and bramble. Kept to a
+// few clumps, since a hedgerow map has thousands of them.
+function hedgeShape() {
+    const b = new GeometryBatch();
+    const greens = [0x3f5a2c, 0x4a6532, 0x36502a];
+    for (let i = 0; i < 3; i++) {
+        const z = -1.25 + i * 1.25;
+        const r = 1.15 + (i % 2) * 0.2;
+        b.add(BLOB, place((i % 2) * 0.3 - 0.15, 1.05 + (i % 2) * 0.45, z, r * 0.9, r * 1.25, r * 0.95, i * 0.9), new THREE.Color(greens[i]));
+    }
+    return b;
+}
+
+// Young broadleaf tree, about 5 m.
+function saplingShape(leaves = 0x587a36, height = 5) {
+    const b = new GeometryBatch();
+    b.add(STEM, place(0, height * 0.35, 0, 0.11, height * 0.7, 0.11), new THREE.Color(0x5a4a38));
+    const c = new THREE.Color(leaves);
+    for (const [x, y, z, r] of [[0, 0.78, 0, 1.3], [0.7, 0.62, 0.2, 0.9], [-0.6, 0.66, -0.3, 0.95], [0.1, 0.95, 0.3, 0.8]]) {
+        b.add(BLOB, place(x, y * height, z, r, r * 0.85, r), c.clone().multiplyScalar(0.85 + (y - 0.6) * 0.6));
+    }
+    return b;
+}
+
+function sprucelingShape() {
+    const b = new GeometryBatch();
+    b.add(STEM, place(0, 2, 0, 0.1, 4, 0.1), new THREE.Color(0x4a3a2c));
+    const c = new THREE.Color(0x2f4a2f);
+    for (let i = 0; i < 4; i++) {
+        const r = 1.3 - i * 0.28;
+        b.add(CONE, place(0, 1.1 + i * 0.9, 0, r, 1.6, r, i * 0.7), c.clone().multiplyScalar(0.9 + i * 0.05));
+    }
+    return b;
+}
+
+function birchlingShape() {
+    const b = new GeometryBatch();
+    b.add(STEM, place(0, 2.6, 0, 0.09, 5.2, 0.09), new THREE.Color(0xddd8cc));
+    for (const y of [1.1, 2.2, 3.3]) b.add(BOX, place(0.06, y, 0, 0.04, 0.12, 0.12), new THREE.Color(0x2a2724));
+    const c = new THREE.Color(0x8aa64c);
+    for (const [x, y, z, r] of [[0, 4.6, 0, 1.0], [0.5, 4.0, 0.2, 0.75], [-0.4, 4.2, -0.3, 0.8], [0, 5.3, 0.1, 0.6]]) {
+        b.add(BLOB, place(x, y, z, r * 0.9, r * 1.2, r * 0.9), c.clone().multiplyScalar(0.9 + y * 0.03));
+    }
+    return b;
+}
+
+function bambooShape() {
+    const b = new GeometryBatch();
+    const cane = new THREE.Color(0x7d9a4a);
+    const leaf = new THREE.Color(0x6c8e3a);
+    const spots = [[0, 0], [0.4, 0.2], [-0.3, 0.35], [0.2, -0.4], [-0.45, -0.2], [0.55, -0.15], [-0.1, 0.6]];
+    for (const [i, [x, z]] of spots.entries()) {
+        const h = 5.5 + (i % 3) * 1.1;
+        const lean = (x) * 0.12;
+        b.add(STEM, place(x + lean * h / 2, h / 2, z, 0.06, h, 0.06, 0, 0, -lean), cane.clone().multiplyScalar(0.85 + (i % 3) * 0.08));
+        b.add(BLOB, place(x + lean * h, h - 0.4, z, 0.7, 0.9, 0.7, i), leaf);
+    }
+    return b;
+}
+
+function bananaShape() {
+    const b = new GeometryBatch();
+    b.add(STEM, place(0, 1.1, 0, 0.16, 2.2, 0.16), new THREE.Color(0x6e7a3a));
+    const leaf = new THREE.Color(0x5e9436);
+    for (let i = 0; i < 6; i++) {
+        const a = i / 6 * Math.PI * 2;
+        b.add(BOX, place(Math.sin(a) * 0.9, 2.3 - (i % 2) * 0.3, Math.cos(a) * 0.9, 0.55, 0.04, 2.0, a, 0.45 + (i % 2) * 0.2), leaf.clone().multiplyScalar(0.85 + (i % 3) * 0.08));
+    }
+    return b;
+}
+
+function deadSaplingShape() {
+    const b = new GeometryBatch();
+    const char = new THREE.Color(0x2c2826);
+    b.add(STEM, place(0, 2.4, 0, 0.12, 4.8, 0.12), char);
+    b.add(STEM, place(0.5, 3.2, 0, 0.05, 1.6, 0.05, 0, 0, -0.7), char);
+    b.add(STEM, place(-0.4, 2.6, 0.2, 0.05, 1.3, 0.05, 1, 0, 0.8), char);
+    return b;
+}
+
+// A panel of chain-link fence on steel posts.
+function meshFenceShape() {
+    const b = new GeometryBatch();
+    const steel = new THREE.Color(0x6e706c);
+    for (const z of [-1.45, 1.45]) b.add(BOX, place(0, 1.1, z, 0.08, 2.2, 0.08), steel);
+    b.add(BOX, place(0, 2.15, 0, 0.05, 0.05, 2.95), steel);
+    b.add(BOX, place(0, 1.1, 0, 0.02, 2.0, 2.9), new THREE.Color(0x8a8c88));
+    return b;
+}
+
 function geometryOf(batch) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(batch.positions, 3));
@@ -81,7 +187,18 @@ const KINDS = {
     fence: { shape: () => fenceShape(3), reach: 0.6, mode: "fall", splinter: 0x8a6c4c },
     crate: { shape: crateShape, reach: 0.6, mode: "squash", splinter: 0xa0825a },
     drum: { shape: drumShape, reach: 0.4, mode: "squash", splinter: 0x5a6448 },
-    tent: { shape: tentShape, reach: 2.2, mode: "squash", splinter: 0x3a332c }
+    tent: { shape: tentShape, reach: 2.2, mode: "squash", splinter: 0x3a332c },
+    bush: { shape: () => bushShape(), reach: 0.9, mode: "squash", splinter: 0x4e6a34, sight: { r: 1.4, h: 1.8 }, plant: true },
+    shrub: { shape: () => bushShape(0x5a6e3c, 0.8), reach: 0.5, mode: "squash", splinter: 0x5a6e3c, plant: true },
+    hedge: { shape: hedgeShape, reach: 0.9, mode: "squash", splinter: 0x3f5a2c, sight: { r: 1.6, h: 2.6 }, plant: true },
+    sapling: { shape: () => saplingShape(), reach: 0.35, mode: "fall", tree: true, splinter: 0x587a36, sight: { r: 1.2, h: 5 }, plant: true },
+    palmling: { shape: () => saplingShape(0x3f6e2c, 6), reach: 0.35, mode: "fall", tree: true, splinter: 0x3f6e2c, sight: { r: 1.2, h: 6 }, plant: true },
+    spruceling: { shape: sprucelingShape, reach: 0.35, mode: "fall", tree: true, splinter: 0x2f4a2f, sight: { r: 1.1, h: 4.5 }, plant: true },
+    birchling: { shape: birchlingShape, reach: 0.35, mode: "fall", tree: true, splinter: 0x8aa64c, plant: true },
+    bamboo: { shape: bambooShape, reach: 0.7, mode: "fall", tree: true, splinter: 0x7d9a4a, sight: { r: 1.0, h: 6 }, plant: true },
+    banana: { shape: bananaShape, reach: 0.7, mode: "squash", splinter: 0x5e9436, sight: { r: 1.2, h: 2.4 }, plant: true },
+    deadsapling: { shape: deadSaplingShape, reach: 0.3, mode: "fall", tree: true, splinter: 0x2c2826 },
+    meshfence: { shape: meshFenceShape, reach: 0.5, mode: "fall", splinter: 0x6e706c }
 };
 
 export class Crushables {
@@ -101,15 +218,63 @@ export class Crushables {
 
     free(x, z, r) {
         return !resolveCircle(this.world.colliders, x, z, r).hit &&
-            SPAWNS.every(s => Math.hypot(x - s.x, z - s.z) > 14) &&
-            this.terrain.roadDistance(x, z) > 5;
+            this.world.layout.SPAWNS.every(s => Math.hypot(x - s.x, z - s.z) > 14) &&
+            this.terrain.roadDistance(x, z) > 5 &&
+            (this.world.waterDepthAt?.(x, z) ?? 0) < 0.1;
     }
 
     add(kind, x, z, yaw, check = true) {
         if (check && !this.free(x, z, kind === "tent" ? 3.5 : 1)) return false;
-        this.items.push({ kind, x, z, yaw, ground: this.terrain.getHeightAt(x, z), crushed: false });
-        this.world.kit?.reserve(x, z, kind === "tent" ? 3.5 : 0.8);
+        this.items.push({ kind, x, z, yaw, baseYaw: yaw, ground: this.terrain.getHeightAt(x, z), crushed: false });
+        if (!KINDS[kind].plant) this.world.kit?.reserve(x, z, kind === "tent" ? 3.5 : 0.8);
         return true;
+    }
+
+    // Plants are placed without the collider test (they go where the
+    // map builder says) but never on a road or in water.
+    plant(kind, x, z, yaw = this.random() * Math.PI * 2) {
+        if (this.terrain.roadDistance(x, z) < 4 || (this.world.waterDepthAt?.(x, z) ?? 0) > 0.05) return false;
+        this.items.push({ kind, x, z, yaw, baseYaw: yaw, ground: this.terrain.getHeightAt(x, z), crushed: false });
+        return true;
+    }
+
+    // A hedge along a line, in 3 m pieces.
+    hedgeLine(ax, az, bx, bz, gapChance = 0) {
+        const length = Math.hypot(bx - ax, bz - az);
+        const yaw = Math.atan2(bx - ax, bz - az);
+        const n = Math.max(1, Math.round(length / 3.5));
+        for (let i = 0; i < n; i++) {
+            if (this.random() < gapChance) continue;
+            const t = (i + 0.5) / n;
+            this.plant("hedge", ax + (bx - ax) * t, az + (bz - az) * t, yaw);
+        }
+    }
+
+    // True if an unflattened bush, hedge or young tree hides b from a.
+    blocksSight(a, b) {
+        const length = Math.hypot(b.x - a.x, b.z - a.z);
+        if (length < 1) return false;
+        const steps = Math.ceil(length / (CELL * 0.5));
+        const seen = new Set();
+        const dx = (b.x - a.x) / length;
+        const dz = (b.z - a.z) / length;
+        for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            const key = this.key(Math.floor((a.x + (b.x - a.x) * t) / CELL), Math.floor((a.z + (b.z - a.z) * t) / CELL));
+            if (seen.has(key)) continue;
+            seen.add(key);
+            for (const item of this.grid.get(key) || []) {
+                const sight = KINDS[item.kind].sight;
+                if (!sight || item.crushed) continue;
+                const along = (item.x - a.x) * dx + (item.z - a.z) * dz;
+                if (along < 2 || along > length - 2) continue;
+                const off = Math.abs((item.x - a.x) * dz - (item.z - a.z) * dx);
+                if (off > sight.r) continue;
+                const y = a.y + (b.y - a.y) * (along / length);
+                if (y < item.ground + sight.h && y > item.ground - 0.5) return true;
+            }
+        }
+        return false;
     }
 
     // A fence line from a to b, in 3 m panels, with an occasional gap.
@@ -146,6 +311,11 @@ export class Crushables {
 
     // Everything on the Sinai battlefield.
     populate() {
+        if (this.world.map.crushables) {
+            this.world.map.crushables(this, this.world);
+            this.build();
+            return;
+        }
         const terrain = this.terrain;
         const random = this.random;
 
@@ -200,7 +370,7 @@ export class Crushables {
         this.pile(CAMP.x, CAMP.z, 6, 6);
 
         // Supplies at each start area.
-        for (const sp of SPAWNS) {
+        for (const sp of this.world.layout.SPAWNS) {
             const ahead = sp.yaw === 0 ? 1 : -1;
             this.pile(sp.x - 24, sp.z + ahead * 6, 5, 4);
             this.pile(sp.x + 26, sp.z - ahead * 4, 4, 4);
@@ -245,6 +415,7 @@ export class Crushables {
         this.falling = [];
         for (const item of this.items) {
             item.crushed = false;
+            if (item.baseYaw !== undefined) item.yaw = item.baseYaw;
             this.pose(item, 0);
         }
         for (const mesh of Object.values(this.meshes)) {
@@ -330,15 +501,20 @@ export class Crushables {
         const push = forwardX * Math.cos(item.yaw) - forwardZ * Math.sin(item.yaw);
         item.side = Math.abs(push) > 0.2 ? Math.sign(push) : Math.sign(across) || 1;
         item.twist = (this.random() - 0.5) * 0.8;
+        if (KINDS[item.kind].tree) {
+            // Trees go down the way the tank is driving.
+            item.yaw = vehicle.hull.rotation.y - Math.PI / 2 + (this.random() - 0.5) * 0.5;
+            item.side = 1;
+        }
         this.falling.push({ item, t: 0 });
         touched.add(item.kind);
 
         const kind = KINDS[item.kind];
         const point = new THREE.Vector3(item.x, item.ground + 0.6, item.z);
         effects?.chunks(point, item.kind === "tent" ? 4 : 6, kind.splinter, 3);
-        effects?.sprite("smoke", point, { color: 0xd7c8a8, size: 1, endSize: 3.2, life: 1.2, opacity: 0.45 });
-        // A small jolt for the tank.
-        if (vehicle.drive && item.kind !== "tent") vehicle.drive.speed *= 0.97;
+        if (!kind.plant) effects?.sprite("smoke", point, { color: 0xd7c8a8, size: 1, endSize: 3.2, life: 1.2, opacity: 0.45 });
+        // A small jolt for the tank; a young tree slows it a little more.
+        if (vehicle.drive && item.kind !== "tent") vehicle.drive.speed *= kind.tree ? 0.9 : 0.97;
     }
 
     get crushedCount() {

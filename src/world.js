@@ -7,8 +7,9 @@ import { BuildingKit } from "./world/buildings.js";
 import { Vegetation } from "./world/vegetation.js";
 import { Crushables } from "./world/Crushables.js";
 import { makeRandom, makeNoise } from "./world/noise.js";
-import { makeCircle } from "./systems/Collision.js";
+import { makeCircle, indexColliders } from "./systems/Collision.js";
 import { getMap } from "./maps/maps.js";
+import { NavGrid } from "./game/NavGrid.js";
 import { getWeather, WeatherParticles } from "./world/weather.js";
 
 // The world for one battle: the renderer and camera, the weather, and the
@@ -20,7 +21,7 @@ export class World {
         this.container = container;
         this.map = getMap(options.map);
         this.layout = this.map.layout;
-        this.weather = getWeather(options.weather || this.map.weathers?.[0]);
+        this.weather = getWeather(options.weather || this.map.weathers?.[0], this.map);
         const weather = this.weather;
         this.haze = weather.fog;
         this.sunDirection = new THREE.Vector3(...weather.sunDirection).normalize();
@@ -57,7 +58,7 @@ export class World {
         this.colliders = [];
 
         // Scenery is placed out to this distance from the centre.
-        this.mapLimit = 950;
+        this.mapLimit = this.map.mapLimit ?? 950;
         // Tanks cannot leave the battle area.
         this.playArea = this.layout.PLAY_AREA;
 
@@ -71,6 +72,9 @@ export class World {
         this.addSky();
         this.map.build(this);
         this.buildBatches();
+        // A grid over the colliders so tanks, shells and sight checks only
+        // test the ones nearby (the newer maps have thousands of trees).
+        indexColliders(this.colliders);
 
         this.particles = weather.particles ? new WeatherParticles(this.scene, weather.particles) : null;
         this.lastRender = 0;
@@ -118,6 +122,17 @@ export class World {
 
     getHeightAt(x, z) {
         return this.terrain.getHeightAt(x, z);
+    }
+
+    // Route finding for the bots, made the first time one asks.
+    getNav() {
+        if (!this.nav) this.nav = new NavGrid(this);
+        return this.nav;
+    }
+
+    // How deep the water is here (0 on dry land).
+    waterDepthAt(x, z) {
+        return this.terrain.waterDepthAt ? this.terrain.waterDepthAt(x, z) : 0;
     }
 
     // ------------------------------------------------------------------

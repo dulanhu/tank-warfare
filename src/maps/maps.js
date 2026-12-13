@@ -1,4 +1,9 @@
 import { SINAI_LAYOUT } from "../world/layout.js";
+import { FACTORY } from "./factory.js";
+import { NORMANDY } from "./normandy.js";
+import { KARELIA } from "./karelia.js";
+import { JUNGLE } from "./jungle.js";
+import { ASHRIVER } from "./ashriver.js";
 
 // The maps a battle can be fought on. Each one is our own layout, built
 // from real landscapes, not a copy of any game's map.
@@ -19,7 +24,12 @@ export const MAPS = [
         layout: SINAI_LAYOUT,
         weathers: ["clear", "haze", "dust", "dusk", "dawn", "overcast"],
         build: world => world.buildSinai()
-    }
+    },
+    NORMANDY,
+    KARELIA,
+    JUNGLE,
+    ASHRIVER,
+    FACTORY
 ];
 
 export function getMap(id) {

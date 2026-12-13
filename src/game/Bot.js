@@ -101,6 +101,11 @@ export class Bot {
         this.lane = lane;
         this.holdTimer = 0;
         this.pushTimer = 0;
+        // Route to the goal: corners to drive through.
+        this.path = null;
+        this.pathIndex = 0;
+        this.pathGoal = null;
+        this.replanTimer = random() * 2;
     }
 
     update(dt) {
@@ -168,7 +173,8 @@ export class Bot {
 
     canSee(eye, other) {
         const to = other.centre;
-        if (raycastSegment(this.match.world.colliders, eye, to)) return false;
+        if (raycastSegment(this.match.world.colliders, eye, to, "sight")) return false;
+        if (this.match.world.crushables?.blocksSight(eye, to)) return false;
         // Check the ground in between.
         const steps = Math.ceil(eye.distanceTo(to) / 12);
         for (let i = 1; i < steps; i++) {
@@ -265,11 +271,9 @@ export class Bot {
             controls.steer = 0;
             return;
         }
-        const detour = detourAround(this.match.world.layout, v.position, goal);
-        if (detour) goal = detour;
-
-        const toGoal = _a.set(goal.x - v.position.x, 0, goal.z - v.position.z);
-        const distance = toGoal.length();
+        const distance = Math.hypot(goal.x - v.position.x, goal.z - v.position.z);
+        const steerPoint = this.nextWaypoint(goal, dt);
+        const toGoal = _a.set(steerPoint.x - v.position.x, 0, steerPoint.z - v.position.z);
         const fighting = this.target && this.target.alive;
         const onPoint = this.goal && Math.hypot(v.position.x - this.goal.x, v.position.z - this.goal.z) < this.goal.r * 0.8;
 
@@ -334,10 +338,36 @@ export class Bot {
                 this.reverseTimer = 2 + this.random() * 1.5;
                 this.reverseSteer = this.random() < 0.5 ? -1 : 1;
                 this.avoidSide = -this.avoidSide;
+                this.replanTimer = 0;
             }
         } else {
             this.stuckTimer = Math.max(0, this.stuckTimer - dt);
         }
+    }
+
+    // The point to steer for: the next corner of the route to the goal.
+    // The route is found again every few seconds, when the goal moves or
+    // after getting stuck.
+    nextWaypoint(goal, dt) {
+        const v = this.vehicle;
+        const world = this.match.world;
+        this.replanTimer -= dt;
+        const moved = !this.pathGoal || Math.hypot(goal.x - this.pathGoal.x, goal.z - this.pathGoal.z) > 12;
+        if (world.getNav && (moved || this.replanTimer <= 0)) {
+            this.replanTimer = 3 + this.random() * 1.5;
+            this.pathGoal = { x: goal.x, z: goal.z };
+            this.path = world.getNav().findPath(v.position.x, v.position.z, goal.x, goal.z);
+            this.pathIndex = 0;
+        }
+        if (this.path) {
+            while (this.pathIndex < this.path.length - 1) {
+                const p = this.path[this.pathIndex];
+                if (Math.hypot(p.x - v.position.x, p.z - v.position.z) > 9) break;
+                this.pathIndex++;
+            }
+            return this.path[this.pathIndex];
+        }
+        return detourAround(world.layout, v.position, goal) || goal;
     }
 
     blockedAhead(heading, distance) {
@@ -348,7 +378,7 @@ export class Bot {
         for (const offset of [-1.5, 0, 1.5]) {
             const a = start.clone().addScaledVector(side, offset).addScaledVector(dir, 3);
             const b = a.clone().addScaledVector(dir, distance);
-            const hit = raycastSegment(this.match.world.colliders, a, b);
+            const hit = raycastSegment(this.match.world.colliders, a, b, "drive");
             if (hit) return true;
             // Steep ground.
             const gy = this.match.heightAt(b.x, b.z);

@@ -68,11 +68,37 @@ export const WEATHER = {
         sun: 0xffc890, sunIntensity: 2.2, sunDirection: [0.8, 0.22, 0.55],
         hemiSky: 0xb8c4d8, hemiGround: 0x8c7460, hemiIntensity: 1.1,
         exposure: 1.0, particles: null
+    },
+    ashfall: {
+        id: "ashfall", name: "Ash fall",
+        fog: 0x8c8a86, fogNear: 40, fogFar: 650,
+        sky: [0x96928c, 0x7e7c7a, 0x66666a], glow: 0xc8b8a0,
+        sun: 0xe8d8c0, sunIntensity: 1.2, sunDirection: [0.4, 0.6, -0.5],
+        hemiSky: 0xb4b2ae, hemiGround: 0x6c6a66, hemiIntensity: 1.8,
+        exposure: 0.95, particles: "ash"
     }
 };
 
-export function getWeather(id) {
-    return Object.hasOwn(WEATHER, id) ? WEATHER[id] : WEATHER.clear;
+// A map can shade the presets to suit its landscape: "air" tints the fog
+// and horizon (green haze over a jungle, grey over a city) and "ground"
+// is the light bounced up from the ground. "only" lists presets the
+// tint leaves alone.
+export function getWeather(id, map = null) {
+    const base = Object.hasOwn(WEATHER, id) ? WEATHER[id] : WEATHER.clear;
+    const tint = map?.tint;
+    if (!tint) return base;
+    const mix = (a, b, t) => {
+        const c = new THREE.Color(a).lerp(new THREE.Color(b), t);
+        return c.getHex();
+    };
+    const strength = base.particles ? 0.3 : 0.55;
+    const tuned = { ...base };
+    if (tint.air) {
+        tuned.fog = mix(base.fog, tint.air, strength);
+        tuned.sky = [mix(base.sky[0], tint.air, strength * 0.8), base.sky[1], base.sky[2]];
+    }
+    if (tint.ground) tuned.hemiGround = mix(base.hemiGround, tint.ground, 0.75);
+    return { ...tuned, ...(map.weatherOverrides?.[base.id] || {}) };
 }
 
 // Pick one of a map's weathers at random.
@@ -103,6 +129,7 @@ export class WeatherParticles {
     constructor(scene, kind) {
         this.kind = kind;
         this.size = kind === "dust" ? 90 : 70;
+        this.falling = kind === "ash" ? "snow" : kind;
         this.height = kind === "dust" ? 30 : 40;
         const count = kind === "rain" ? 4500 : kind === "snow" ? 3500 : 2600;
         this.count = count;
@@ -127,11 +154,11 @@ export class WeatherParticles {
             const geometry = new THREE.BufferGeometry();
             geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
             this.object = new THREE.Points(geometry, new THREE.PointsMaterial({
-                color: kind === "snow" ? 0xffffff : 0xc8a070,
-                size: kind === "snow" ? 0.18 : 0.3,
+                color: kind === "snow" ? 0xffffff : kind === "ash" ? 0x8e8b86 : 0xc8a070,
+                size: kind === "snow" ? 0.18 : kind === "ash" ? 0.16 : 0.3,
                 map: softDot(),
                 transparent: true,
-                opacity: kind === "snow" ? 0.9 : 0.3,
+                opacity: kind === "snow" ? 0.9 : kind === "ash" ? 0.75 : 0.3,
                 depthWrite: false
             }));
         }
@@ -142,8 +169,8 @@ export class WeatherParticles {
     update(dt, camera) {
         this.time += dt;
         const o = this.offsets;
-        const fall = this.kind === "rain" ? 24 : this.kind === "snow" ? 1.6 : -0.4;
-        const windX = this.kind === "dust" ? 14 : this.kind === "snow" ? 1.2 : 2.5;
+        const fall = this.kind === "rain" ? 24 : this.kind === "snow" ? 1.6 : this.kind === "ash" ? 0.9 : -0.4;
+        const windX = this.kind === "dust" ? 14 : this.kind === "snow" || this.kind === "ash" ? 1.2 : 2.5;
         const windZ = this.kind === "dust" ? 5 : 0.6;
         const half = this.size / 2;
         const position = this.object.geometry.attributes.position;
@@ -153,7 +180,7 @@ export class WeatherParticles {
             o[j] += windX * dt;
             o[j + 1] -= fall * dt;
             o[j + 2] += windZ * dt;
-            if (this.kind === "snow") o[j] += Math.sin(this.time + i) * 0.4 * dt;
+            if (this.falling === "snow") o[j] += Math.sin(this.time + i) * 0.4 * dt;
             if (this.kind === "dust") o[j + 1] += Math.sin(this.time * 0.7 + i) * 0.6 * dt;
             // Wrap round the box so the particles never run out.
             if (o[j] > half) o[j] -= this.size;

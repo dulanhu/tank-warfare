@@ -27,7 +27,12 @@ export const GROUND = {
     road: { roll: 0.03, grip: 0.8, steer: 1.0, label: "road" },
     dirt: { roll: 0.055, grip: 0.7, steer: 0.95, label: "hard ground" },
     rock: { roll: 0.06, grip: 0.65, steer: 0.9, label: "rock" },
-    sand: { roll: 0.1, grip: 0.55, steer: 0.8, label: "sand" }
+    sand: { roll: 0.1, grip: 0.55, steer: 0.8, label: "sand" },
+    grass: { roll: 0.06, grip: 0.72, steer: 0.95, label: "grass" },
+    mud: { roll: 0.13, grip: 0.5, steer: 0.78, label: "mud" },
+    ash: { roll: 0.09, grip: 0.55, steer: 0.82, label: "ash" },
+    snow: { roll: 0.08, grip: 0.5, steer: 0.85, label: "snow" },
+    water: { roll: 0.18, grip: 0.5, steer: 0.72, label: "water" }
 };
 
 // Share of full power at a given engine speed (a typical diesel curve).

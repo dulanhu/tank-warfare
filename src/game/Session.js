@@ -361,13 +361,17 @@ export class Session {
     updateEdgeWarning() {
         const p = this.player;
         const area = this.world.playArea;
-        let near = false;
+        let text = "";
         if (p.alive && !this.killCam && !this.spectator && area && !this.paused) {
             const { x, z } = p.hull.position;
             const d = Math.min(x - area.minX, area.maxX - x, z - area.minZ, area.maxZ - z);
-            near = d < 30;
+            const depth = this.world.waterDepthAt?.(x, z) ?? 0;
+            if (depth > 1.4) text = "Water too deep: the engine is flooding";
+            else if (depth > 1.0) text = "Deep water ahead";
+            else if (d < 30) text = "Edge of the battle area";
         }
-        this.edgeWarning.style.display = near ? "" : "none";
+        if (this.edgeWarning.textContent !== text && text) this.edgeWarning.textContent = text;
+        this.edgeWarning.style.display = text ? "" : "none";
     }
 
     // Host keeps the battle running after leaving it: nothing on screen.

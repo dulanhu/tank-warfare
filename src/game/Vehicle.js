@@ -4,6 +4,8 @@ import { resolveCircle } from "../systems/Collision.js";
 import { SHELL_TYPES, RELOAD_TIME } from "../weapons/Ballistics.js";
 import { MODULES, EXTERNAL_MODULES } from "../combat/T54Armor.js";
 import { Driveline, GROUND } from "./Driveline.js";
+
+const FORD_DEPTH = 1.4;
 import { SPAWN_PROTECT_RADIUS, SPAWN_PROTECT_SECONDS } from "./rules.js";
 import { MachineGun, EXTINGUISH_TIME, EXTINGUISH_COOLDOWN, CREW_REFILL_TIME, CREW_REFILL_COOLDOWN } from "./Equipment.js";
 
@@ -253,6 +255,8 @@ export class Vehicle {
             this.tank.update(dt);
             return;
         }
+        if (this.match.authoritative) this.updateWater(dt);
+        if (!this.alive) return;
 
         // Tanks driven by another computer: follow the latest network state.
         if (this.isRemote) {
@@ -283,6 +287,20 @@ export class Vehicle {
         }
 
         this.tank.update(dt);
+    }
+
+    // A T-54 can ford about 1.4 m of water. Deeper than that the engine
+    // floods and the crew have to bail out.
+    updateWater(dt) {
+        const p = this.hull.position;
+        const depth = this.world.waterDepthAt?.(p.x, p.z) ?? 0;
+        this.waterDepth = depth;
+        if (depth > FORD_DEPTH) {
+            this.drownTimer = (this.drownTimer || 0) + dt;
+            if (this.drownTimer > 3) this.destroy(null, "drowned");
+        } else {
+            this.drownTimer = Math.max(0, (this.drownTimer || 0) - dt * 2);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -394,7 +412,9 @@ export class Vehicle {
     groundAt(x, z) {
         const terrain = this.world.terrain;
         if (!terrain) return GROUND.dirt;
+        if ((this.world.waterDepthAt?.(x, z) ?? 0) > 0.35) return GROUND.water;
         if (terrain.roadDistance(x, z) < 4.2) return GROUND.road;
+        if (terrain.groundAt) return GROUND[terrain.groundAt(x, z)] || GROUND.dirt;
         const masks = terrain.getMasks(x, z);
         if (masks.dune > 0.45) return GROUND.sand;
         if (masks.rock > 0.5) return GROUND.rock;

@@ -42,14 +42,21 @@ export class Minimap {
         for (let py = 0; py < s; py += step) {
             for (let px = 0; px < s; px += step) {
                 const [x, z] = this.fromMap(px + step / 2, py + step / 2);
-                const h = terrain.getHeightAt(x, z);
-                const m = terrain.getMasks(x, z);
-                let r = 196 - h * 1.2;
-                let g = 172 - h * 1.3;
-                let b = 132 - h * 1.2;
-                if (m.wadi > 0.4) { r -= 25; g -= 15; b -= 10; }
-                if (m.rock > 0.5) { r -= 30; g -= 30; b -= 25; }
-                if (terrain.roadDistance(x, z) < 5) { r = 110; g = 104; b = 96; }
+                let r, g, b;
+                if (terrain.mapColour) {
+                    // Newer maps draw their own colours (forest, fields,
+                    // water, roads), shaded by slope.
+                    [r, g, b] = terrain.mapColour(x, z);
+                } else {
+                    const h = terrain.getHeightAt(x, z);
+                    const m = terrain.getMasks(x, z);
+                    r = 196 - h * 1.2;
+                    g = 172 - h * 1.3;
+                    b = 132 - h * 1.2;
+                    if (m.wadi > 0.4) { r -= 25; g -= 15; b -= 10; }
+                    if (m.rock > 0.5) { r -= 30; g -= 30; b -= 25; }
+                    if (terrain.roadDistance(x, z) < 5) { r = 110; g = 104; b = 96; }
+                }
                 const outside = x < this.world.playArea.minX || x > this.world.playArea.maxX || z < this.world.playArea.minZ || z > this.world.playArea.maxZ;
                 if (outside) { r *= 0.55; g *= 0.5; b *= 0.5; }
                 ctx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`;
@@ -59,7 +66,7 @@ export class Minimap {
         // Buildings and walls as dark marks.
         ctx.fillStyle = "rgba(60,48,36,0.75)";
         for (const c of this.world.colliders) {
-            if (!c.blocksTank) continue;
+            if (!c.blocksTank || c.tree) continue;
             const [mx, my] = this.toMap(c.x, c.z);
             if (mx < 0 || my < 0 || mx > s || my > s) continue;
             ctx.fillRect(mx - 1, my - 1, 2, 2);
