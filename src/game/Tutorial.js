@@ -1,6 +1,5 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
 import { Session, spawnSlot } from "./Session.js";
-import { SPAWNS } from "../world/layout.js";
 
 // A short guided practice in the blue start area: drive, use the sight,
 // shoot a tank's side, see what the sloped front does, and capture a point.
@@ -15,8 +14,8 @@ function el(tag, className, parent, text) {
 
 export class Tutorial {
     constructor(world, input, onEnd) {
-        const spawn = SPAWNS[0];
-        const start = spawnSlot(0, 1);
+        const spawn = world.layout.SPAWNS[0];
+        const start = spawnSlot(0, 1, world.layout);
         this.marker = new THREE.Vector3(start.x, 0, start.z + 70);
 
         this.session = new Session({

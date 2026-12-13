@@ -1,4 +1,6 @@
 import { createTransport } from "./Transport.js";
+import { randomMap, getMap } from "../maps/maps.js";
+import { randomWeather } from "../world/weather.js";
 
 // A lobby: one player hosts, friends join with a short code, everyone picks
 // a team, and the host adds bots and starts the battle. The host's computer
@@ -43,7 +45,7 @@ export class Lobby {
         this.closed = false;
 
         this.onChange = null;           // lobby list changed
-        this.onStart = null;            // (roster, difficulty)
+        this.onStart = null;            // (roster, difficulty, map id, weather id)
         this.onClosed = null;           // (reason)
     }
 
@@ -212,9 +214,12 @@ export class Lobby {
             return "Each team needs at least one tank. Move a player or add bots.";
         }
         this.inBattle = true;
-        this.broadcast({ t: "start", roster, difficulty: this.difficulty });
+        // Each battle's map and weather are picked at random by the host.
+        const map = randomMap();
+        const weather = randomWeather(map);
+        this.broadcast({ t: "start", roster, difficulty: this.difficulty, map: map.id, weather });
         this.share();
-        this.onStart?.(roster, this.difficulty);
+        this.onStart?.(roster, this.difficulty, map.id, weather);
         return null;
     }
 
@@ -245,7 +250,8 @@ export class Lobby {
             }
             case "start":
                 this.inBattle = true;
-                this.onStart?.(message.roster, message.difficulty);
+                this.onStart?.(message.roster, message.difficulty,
+                    getMap(message.map).id, typeof message.weather === "string" ? message.weather : null);
                 break;
             default:
                 this.battle?.fromHost(message);

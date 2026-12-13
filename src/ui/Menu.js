@@ -1,7 +1,10 @@
 // Main menu, battle setup, lobby, pause and result screens. Plain DOM.
 
+import { MAPS, getMap } from "../maps/maps.js";
+import { WEATHER } from "../world/weather.js";
+
 export const HOW_TO_WIN = [
-    "Win the fight for the three capture points: A (Farm), B (Village) and C (Ruins).",
+    "Win the fight for the three capture points: A, B and C.",
     "Drive into a point's circle with no enemy inside to capture it. More tanks capture faster. An enemy point turns neutral first, then yours.",
     "Both teams start with 600 points. A team loses 1 point every 2 seconds for each capture point the other team holds, and twice as fast if the other team holds all three.",
     "Every tank a team loses costs it 40 points.",
@@ -62,9 +65,9 @@ export class Menu {
 
     loadSettings() {
         try {
-            return { enemies: 6, allies: 3, difficulty: "normal", name: "", ...JSON.parse(localStorage.getItem("tw-settings") || "{}") };
+            return { enemies: 6, allies: 3, difficulty: "normal", name: "", map: "random", weather: "random", ...JSON.parse(localStorage.getItem("tw-settings") || "{}") };
         } catch {
-            return { enemies: 6, allies: 3, difficulty: "normal", name: "" };
+            return { enemies: 6, allies: 3, difficulty: "normal", name: "", map: "random", weather: "random" };
         }
     }
 
@@ -154,7 +157,7 @@ export class Menu {
         return set;
     }
 
-    choiceField(parent, label, key, options) {
+    choiceField(parent, label, key, options, onChange = null) {
         const row = el("div", "menu-field", parent);
         el("label", "", row, label);
         const group = el("div", "choices", row);
@@ -164,6 +167,7 @@ export class Menu {
                 this.settings[key] = value;
                 this.saveSettings();
                 buttons.forEach(x => x.classList.toggle("selected", x === b));
+                onChange?.(value);
             });
             if (this.settings[key] === value) b.classList.add("selected");
             return b;
@@ -176,6 +180,23 @@ export class Menu {
         this.numberField(panel, "Enemy bots", "enemies", 1, 15);
         this.numberField(panel, "Allied bots", "allies", 0, 14);
         this.choiceField(panel, "Bot skill", "difficulty", [["easy", "Easy"], ["normal", "Normal"], ["hard", "Hard"]]);
+
+        // Map and weather. Random spins the reel at the start.
+        const s = this.settings;
+        if (s.map !== "random" && !MAPS.some(m => m.id === s.map)) s.map = "random";
+        this.choiceField(panel, "Map", "map", [["random", "Random"], ...MAPS.map(m => [m.id, m.name])], () => {
+            this.settings.weather = "random";
+            this.saveSettings();
+            this.showPractice();
+        });
+        const weathers = s.map === "random" ? [] : getMap(s.map).weathers;
+        if (s.weather !== "random" && !weathers.includes(s.weather)) s.weather = "random";
+        this.choiceField(panel, "Weather", "weather", [["random", "Random"], ...weathers.map(id => [id, WEATHER[id].name])]);
+        if (s.map !== "random") {
+            const map = getMap(s.map);
+            el("div", "menu-note", panel, `${map.name}, ${map.size}: ${map.description}`);
+        }
+
         const row = el("div", "menu-buttons row", panel);
         button(row, "Back", () => this.showMain());
         button(row, "Start battle", () => this.handlers.onPractice({ ...this.settings }), "primary");
@@ -264,6 +285,7 @@ export class Menu {
                 b.addEventListener("click", () => this.handlers.onLobbyBots(this.settings.mpBlueBots, this.settings.mpRedBots, this.settings.difficulty)));
             void blue; void red;
         }
+        el("div", "menu-note", panel, `Each battle is on a random map with random weather (${MAPS.length} map${MAPS.length === 1 ? "" : "s"} so far).`);
 
         if (lobby.status) el("div", "menu-text small", panel, lobby.status);
         if (lobby.error) el("div", "menu-error", panel, lobby.error);

@@ -8,19 +8,26 @@ import { Vegetation } from "./world/vegetation.js";
 import { Crushables } from "./world/Crushables.js";
 import { makeRandom, makeNoise } from "./world/noise.js";
 import { makeCircle } from "./systems/Collision.js";
+import { getMap } from "./maps/maps.js";
+import { getWeather, WeatherParticles } from "./world/weather.js";
 
-// An original desert battlefield inspired by the Sinai's real landscape.
-// It is not a copy of any game's map.
-
-const HAZE = 0xd8cfbc;
-const SUN_DIRECTION = new THREE.Vector3(0.42, 0.78, -0.46).normalize();
+// The world for one battle: the renderer and camera, the weather, and the
+// map's terrain and everything on it. A new World is made for each map;
+// the renderer is handed on so the canvas stays the same.
 
 export class World {
-    constructor(container) {
+    constructor(container, options = {}) {
         this.container = container;
+        this.map = getMap(options.map);
+        this.layout = this.map.layout;
+        this.weather = getWeather(options.weather || this.map.weathers?.[0]);
+        const weather = this.weather;
+        this.haze = weather.fog;
+        this.sunDirection = new THREE.Vector3(...weather.sunDirection).normalize();
+
         this.scene = new THREE.Scene();
-        this.scene.background = new THREE.Color(HAZE);
-        this.scene.fog = new THREE.Fog(HAZE, 380, 2700);
+        this.scene.background = new THREE.Color(weather.fog);
+        this.scene.fog = new THREE.Fog(weather.fog, weather.fogNear, weather.fogFar);
 
         this.camera = new THREE.PerspectiveCamera(
             65,
@@ -29,18 +36,22 @@ export class World {
             6000
         );
 
-        this.renderer = new THREE.WebGLRenderer({
-            antialias: true,
-            powerPreference: "high-performance"
-        });
-        this.renderer.setSize(window.innerWidth, window.innerHeight);
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
-        this.renderer.shadowMap.enabled = true;
-        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-        this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = 1.0;
-        container.appendChild(this.renderer.domElement);
+        if (options.renderer) {
+            this.renderer = options.renderer;
+        } else {
+            this.renderer = new THREE.WebGLRenderer({
+                antialias: true,
+                powerPreference: "high-performance"
+            });
+            this.renderer.setSize(window.innerWidth, window.innerHeight);
+            this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+            this.renderer.shadowMap.enabled = true;
+            this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+            this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            container.appendChild(this.renderer.domElement);
+        }
+        this.renderer.toneMappingExposure = weather.exposure;
 
         // Solid objects that tanks and shells can hit.
         this.colliders = [];
@@ -48,17 +59,34 @@ export class World {
         // Scenery is placed out to this distance from the centre.
         this.mapLimit = 950;
         // Tanks cannot leave the battle area.
-        this.playArea = PLAY_AREA;
+        this.playArea = this.layout.PLAY_AREA;
 
         // The shadow-casting light follows this point (the player).
         this.followTarget = null;
 
         this.random = makeRandom(90210);
-        this.terrain = new DesertTerrain();
 
         this.makeMaterials();
         this.addLighting();
         this.addSky();
+        this.map.build(this);
+        this.buildBatches();
+
+        this.particles = weather.particles ? new WeatherParticles(this.scene, weather.particles) : null;
+        this.lastRender = 0;
+
+        this.onResize = () => {
+            this.camera.aspect = window.innerWidth / window.innerHeight;
+            this.camera.updateProjectionMatrix();
+            this.renderer.setSize(window.innerWidth, window.innerHeight);
+        };
+        window.addEventListener("resize", this.onResize);
+    }
+
+    // The Sinai map: an original desert battlefield inspired by the real
+    // landscape, not a copy of any game's map.
+    buildSinai() {
+        this.terrain = new DesertTerrain();
         this.addMountains();
         this.scene.add(this.terrain.buildMesh());
         this.addRoad();
@@ -69,13 +97,23 @@ export class World {
         this.crushables = new Crushables(this);
         this.crushables.populate();
         this.addNature();
-        this.buildBatches();
+    }
 
-        window.addEventListener("resize", () => {
-            this.camera.aspect = window.innerWidth / window.innerHeight;
-            this.camera.updateProjectionMatrix();
-            this.renderer.setSize(window.innerWidth, window.innerHeight);
+    // Free the GPU memory of this map before the next one is built.
+    dispose() {
+        window.removeEventListener("resize", this.onResize);
+        this.particles?.dispose();
+        const textures = new Set();
+        this.scene.traverse(object => {
+            object.geometry?.dispose?.();
+            const materials = Array.isArray(object.material) ? object.material : object.material ? [object.material] : [];
+            for (const m of materials) {
+                for (const key of ["map", "normalMap", "roughnessMap", "alphaMap", "emissiveMap"]) if (m[key]) textures.add(m[key]);
+                m.dispose?.();
+            }
         });
+        for (const t of textures) t.dispose?.();
+        this.scene.clear();
     }
 
     getHeightAt(x, z) {
@@ -122,11 +160,12 @@ export class World {
     }
 
     addLighting() {
-        const hemisphere = new THREE.HemisphereLight(0xcfe0f2, 0xc9a77a, 1.15);
+        const w = this.weather;
+        const hemisphere = new THREE.HemisphereLight(w.hemiSky, w.hemiGround, w.hemiIntensity);
         this.scene.add(hemisphere);
 
-        const sun = new THREE.DirectionalLight(0xfff0d6, 3.1);
-        sun.position.copy(SUN_DIRECTION).multiplyScalar(250);
+        const sun = new THREE.DirectionalLight(w.sun, w.sunIntensity);
+        sun.position.copy(this.sunDirection).multiplyScalar(250);
         sun.castShadow = true;
         sun.shadow.mapSize.set(2048, 2048);
         sun.shadow.bias = -0.0004;
@@ -147,9 +186,11 @@ export class World {
     addSky() {
         const geometry = new THREE.SphereGeometry(5000, 48, 24);
         const colours = [];
-        const horizon = new THREE.Color(0xe0d6c3);
-        const middle = new THREE.Color(0xaec4d6);
-        const zenith = new THREE.Color(0x6e94bd);
+        const [h, m, z] = this.weather.sky;
+        const horizon = new THREE.Color(h);
+        const middle = new THREE.Color(m);
+        const zenith = new THREE.Color(z);
+        const sunGlow = new THREE.Color(this.weather.glow);
         const c = new THREE.Color();
         const position = geometry.attributes.position;
         for (let i = 0; i < position.count; i++) {
@@ -159,8 +200,8 @@ export class World {
 
             // Brighter glow around the sun.
             const glow = Math.max(0, new THREE.Vector3().fromBufferAttribute(position, i)
-                .normalize().dot(SUN_DIRECTION));
-            c.lerp(new THREE.Color(0xfff6e0), Math.pow(glow, 24) * 0.8);
+                .normalize().dot(this.sunDirection));
+            c.lerp(sunGlow, Math.pow(glow, 24) * 0.8);
             colours.push(c.r, c.g, c.b);
         }
         geometry.setAttribute("color", new THREE.Float32BufferAttribute(colours, 3));
@@ -189,9 +230,9 @@ export class World {
             const positions = [];
             const colours = [];
             const indices = [];
-            const base = new THREE.Color(ring.tone).lerp(new THREE.Color(HAZE), ring.haze);
+            const base = new THREE.Color(ring.tone).lerp(new THREE.Color(this.haze), ring.haze);
             const top = base.clone().multiplyScalar(0.92);
-            const foot = base.clone().lerp(new THREE.Color(HAZE), 0.5);
+            const foot = base.clone().lerp(new THREE.Color(this.haze), 0.5);
 
             for (let i = 0; i <= steps; i++) {
                 const a = (i / steps) * Math.PI * 2;
@@ -437,7 +478,7 @@ export class World {
 
     // Red and white survey stakes marking the edge of the battle area.
     addBoundary() {
-        const a = PLAY_AREA;
+        const a = this.playArea;
         const red = new THREE.Color(0xa8322a);
         const white = new THREE.Color(0xe6e0d2);
         const box = new THREE.BoxGeometry(1, 1, 1);
@@ -569,10 +610,16 @@ export class World {
             const fx = Math.round(t.x / texel) * texel;
             const fz = Math.round(t.z / texel) * texel;
             this.sun.target.position.set(fx, t.y, fz);
-            this.sun.position.set(fx, t.y, fz).addScaledVector(SUN_DIRECTION, 250);
+            this.sun.position.set(fx, t.y, fz).addScaledVector(this.sunDirection, 250);
             this.sun.target.updateMatrixWorld();
         }
         this.sky.position.copy(this.camera.position);
+        if (this.particles) {
+            const now = performance.now();
+            const dt = this.lastRender ? Math.min(0.05, (now - this.lastRender) / 1000) : 0;
+            this.lastRender = now;
+            this.particles.update(dt, this.camera);
+        }
         this.renderer.render(this.scene, this.camera);
     }
 }

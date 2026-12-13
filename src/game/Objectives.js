@@ -1,5 +1,4 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
-import { OBJECTIVES } from "../world/layout.js";
 
 // Three capture points and the score each team is fighting to keep.
 //
@@ -29,7 +28,7 @@ export class Objectives {
         this.playerTeam = playerTeam;
         this.scoring = options.scoring ?? true;
         this.canFinish = options.finish ?? true;
-        this.points = (list || OBJECTIVES).map(o => ({ ...o, owner: -1, progress: 0, counts: [0, 0], contested: false }));
+        this.points = (list || match.world.layout.OBJECTIVES).map(o => ({ ...o, owner: -1, progress: 0, counts: [0, 0], contested: false }));
         this.score = [START_SCORE, START_SCORE];
         this.drainTimer = 0;
         this.over = false;

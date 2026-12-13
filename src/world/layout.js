@@ -47,3 +47,10 @@ export const BERMS = [
     { ax: 300, az: 260, bx: 360, bz: 250, h: 1.8 },
     { ax: -20, az: 500, bx: 30, bz: 510, h: 1.5 }
 ];
+
+// Everything above, as one object for the map list.
+export const SINAI_LAYOUT = {
+    VILLAGE, HAMLET, RUINS, FARM, OASIS, CAMP, PLAY_AREA, OBJECTIVES, SPAWNS, BERMS,
+    // Where the menu camera circles.
+    focus: { x: VILLAGE.x, z: VILLAGE.z, radius: 240 }
+};

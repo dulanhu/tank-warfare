@@ -1,19 +1,15 @@
 // Square map in the corner: the battle area with north up, the capture
 // points, your team's tanks, and enemies your team has spotted.
 
-import { PLAY_AREA } from "../world/layout.js";
-
 const MARGIN = 25;
-const BOUNDS = {
-    minX: PLAY_AREA.minX - MARGIN, maxX: PLAY_AREA.maxX + MARGIN,
-    minZ: PLAY_AREA.minZ - MARGIN, maxZ: PLAY_AREA.maxZ + MARGIN
-};
 const SPOT_RANGE = 380;
 
 export class Minimap {
     constructor(world, objectives) {
         this.world = world;
         this.objectives = objectives;
+        const a = world.playArea;
+        this.bounds = { minX: a.minX - MARGIN, maxX: a.maxX + MARGIN, minZ: a.minZ - MARGIN, maxZ: a.maxZ + MARGIN };
         this.canvas = document.getElementById("minimap");
         this.container = document.getElementById("minimap-container");
         if (!this.canvas) return;
@@ -28,12 +24,12 @@ export class Minimap {
 
     toMap(x, z) {
         const s = this.size;
-        const w = BOUNDS.maxX - BOUNDS.minX;
-        const h = BOUNDS.maxZ - BOUNDS.minZ;
+        const w = this.bounds.maxX - this.bounds.minX;
+        const h = this.bounds.maxZ - this.bounds.minZ;
         const scale = s / Math.max(w, h);
         // East on the right, north (+z) at the top. The world's +x points
         // west when looking north, so flip x.
-        return [s / 2 - (x - (BOUNDS.minX + w / 2)) * scale, s / 2 - (z - (BOUNDS.minZ + h / 2)) * scale];
+        return [s / 2 - (x - (this.bounds.minX + w / 2)) * scale, s / 2 - (z - (this.bounds.minZ + h / 2)) * scale];
     }
 
     drawBackground() {
@@ -54,7 +50,7 @@ export class Minimap {
                 if (m.wadi > 0.4) { r -= 25; g -= 15; b -= 10; }
                 if (m.rock > 0.5) { r -= 30; g -= 30; b -= 25; }
                 if (terrain.roadDistance(x, z) < 5) { r = 110; g = 104; b = 96; }
-                const outside = x < PLAY_AREA.minX || x > PLAY_AREA.maxX || z < PLAY_AREA.minZ || z > PLAY_AREA.maxZ;
+                const outside = x < this.world.playArea.minX || x > this.world.playArea.maxX || z < this.world.playArea.minZ || z > this.world.playArea.maxZ;
                 if (outside) { r *= 0.55; g *= 0.5; b *= 0.5; }
                 ctx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`;
                 ctx.fillRect(px, py, step, step);
@@ -69,8 +65,8 @@ export class Minimap {
             ctx.fillRect(mx - 1, my - 1, 2, 2);
         }
         // Edge of the battle area.
-        const [x0, y0] = this.toMap(PLAY_AREA.maxX, PLAY_AREA.maxZ);
-        const [x1, y1] = this.toMap(PLAY_AREA.minX, PLAY_AREA.minZ);
+        const [x0, y0] = this.toMap(this.world.playArea.maxX, this.world.playArea.maxZ);
+        const [x1, y1] = this.toMap(this.world.playArea.minX, this.world.playArea.minZ);
         ctx.strokeStyle = "rgba(190,50,40,0.9)";
         ctx.lineWidth = 1.5;
         ctx.strokeRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
@@ -79,10 +75,10 @@ export class Minimap {
 
     fromMap(px, py) {
         const s = this.size;
-        const w = BOUNDS.maxX - BOUNDS.minX;
-        const h = BOUNDS.maxZ - BOUNDS.minZ;
+        const w = this.bounds.maxX - this.bounds.minX;
+        const h = this.bounds.maxZ - this.bounds.minZ;
         const scale = s / Math.max(w, h);
-        return [(s / 2 - px) / scale + BOUNDS.minX + w / 2, (s / 2 - py) / scale + BOUNDS.minZ + h / 2];
+        return [(s / 2 - px) / scale + this.bounds.minX + w / 2, (s / 2 - py) / scale + this.bounds.minZ + h / 2];
     }
 
     update(dt, player, vehicles) {

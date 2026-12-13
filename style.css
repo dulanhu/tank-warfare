@@ -1090,3 +1090,82 @@ canvas {
 .status-panel .good { color: #8fe0a0; }
 .status-panel .status-notes { font-size: 11px; padding-left: 4px; max-width: 230px; }
 .status-panel .status-notes div { margin-top: 2px; }
+
+/* Map and weather notes in the menus */
+.menu-note {
+    margin: 6px 0 10px;
+    font-size: 12px;
+    color: rgba(230, 220, 200, 0.75);
+    line-height: 1.4;
+}
+
+/* Slot-machine reel that picks the map */
+#map-spin {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    background: radial-gradient(ellipse at center, rgba(20, 18, 14, 0.82), rgba(6, 6, 5, 0.95));
+    font-family: Arial, sans-serif;
+    color: #efe6d2;
+    pointer-events: none;
+}
+#map-spin .spin-title {
+    font-size: 14px;
+    letter-spacing: 4px;
+    color: rgba(239, 230, 210, 0.7);
+}
+#map-spin .spin-window {
+    position: relative;
+    width: 380px;
+    height: 192px;
+    overflow: hidden;
+    border: 2px solid #c8a24a;
+    border-radius: 10px;
+    background: linear-gradient(#0c0b09, #26221a 30%, #26221a 70%, #0c0b09);
+    box-shadow: 0 0 30px rgba(200, 162, 74, 0.25), inset 0 0 30px rgba(0, 0, 0, 0.8);
+}
+#map-spin .spin-strip {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+}
+#map-spin .spin-row {
+    height: 64px;
+    line-height: 64px;
+    text-align: center;
+    font-size: 30px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    color: rgba(239, 230, 210, 0.55);
+}
+#map-spin .spin-row.winner {
+    color: #ffd877;
+    text-shadow: 0 0 14px rgba(255, 200, 90, 0.7);
+}
+#map-spin .spin-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: rgba(200, 162, 74, 0.8);
+}
+#map-spin .spin-line.top { top: 64px; }
+#map-spin .spin-line.bottom { top: 126px; }
+#map-spin .spin-result {
+    min-height: 44px;
+    text-align: center;
+    font-size: 18px;
+    opacity: 0;
+    transition: opacity 0.3s;
+}
+#map-spin .spin-result span {
+    font-size: 14px;
+    color: rgba(239, 230, 210, 0.75);
+}
+#map-spin.done .spin-result { opacity: 1; }

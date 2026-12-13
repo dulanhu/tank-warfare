@@ -1,7 +1,6 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
 import { raycastSegment } from "../systems/Collision.js";
 import { ballisticsAt } from "../weapons/Ballistics.js";
-import { BERMS } from "../world/layout.js";
 
 // A computer-driven T-54. It heads for a capture point, steers around
 // buildings and rocks, stops to fight when it sees an enemy, aims for
@@ -9,8 +8,10 @@ import { BERMS } from "../world/layout.js";
 
 // Banks too tall to drive over. Joined banks form one chain, and a bot
 // whose way is blocked by one drives round the nearer end of its chain.
-const TALL_CHAINS = (() => {
-    const tall = BERMS.filter(b => b.h >= 3).map(b => [{ x: b.ax, z: b.az }, { x: b.bx, z: b.bz }]);
+const chainCache = new WeakMap();
+function tallChains(layout) {
+    if (chainCache.has(layout)) return chainCache.get(layout);
+    const tall = (layout.BERMS || []).filter(b => b.h >= 3).map(b => [{ x: b.ax, z: b.az }, { x: b.bx, z: b.bz }]);
     const same = (p, q) => Math.hypot(p.x - q.x, p.z - q.z) < 0.5;
     const chains = [];
     for (const seg of tall) {
@@ -25,8 +26,9 @@ const TALL_CHAINS = (() => {
             z: points.reduce((t, p) => t + p.z, 0) / points.length
         };
     }
+    chainCache.set(layout, chains);
     return chains;
-})();
+}
 
 function segmentsCross(p, q, a, b) {
     const cross = (o, u, w) => (u.x - o.x) * (w.z - o.z) - (u.z - o.z) * (w.x - o.x);
@@ -35,8 +37,8 @@ function segmentsCross(p, q, a, b) {
 }
 
 // Where to drive first so the way to the goal goes round a tall bank.
-function detourAround(from, to) {
-    for (const chain of TALL_CHAINS) {
+function detourAround(layout, from, to) {
+    for (const chain of tallChains(layout)) {
         if (!chain.segments.some(([a, b]) => segmentsCross(from, to, a, b))) continue;
         let best = null;
         let bestCost = Infinity;
@@ -263,7 +265,7 @@ export class Bot {
             controls.steer = 0;
             return;
         }
-        const detour = detourAround(v.position, goal);
+        const detour = detourAround(this.match.world.layout, v.position, goal);
         if (detour) goal = detour;
 
         const toGoal = _a.set(goal.x - v.position.x, 0, goal.z - v.position.z);

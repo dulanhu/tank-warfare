@@ -8,7 +8,6 @@ import { ObjectiveHud } from "../ui/ObjectiveHud.js";
 import { Minimap } from "../ui/Minimap.js";
 import { KillCam } from "./KillCam.js";
 import { Spectator } from "./Spectator.js";
-import { SPAWNS } from "../world/layout.js";
 
 // One battle from start to finish: builds the match, the player's tank,
 // the bots and the screen pieces, runs them every frame and tidies up.
@@ -21,8 +20,8 @@ const BOT_NAMES = [
 ];
 
 // Start slots for a team: rows across the start area, facing the battle.
-export function spawnSlot(team, index) {
-    const spawn = SPAWNS[team];
+export function spawnSlot(team, index, layout) {
+    const spawn = layout.SPAWNS[team];
     const row = Math.floor(index / 4);
     const col = (index % 4) - 1.5;
     const forward = { x: Math.sin(spawn.yaw), z: Math.cos(spawn.yaw) };
@@ -58,7 +57,7 @@ export class Session {
         const slots = [0, 0];
         let nameIndex = Math.floor(Math.random() * BOT_NAMES.length);
         for (const entry of options.roster) {
-            const slot = entry.slot ?? spawnSlot(entry.team, slots[entry.team]);
+            const slot = entry.slot ?? spawnSlot(entry.team, slots[entry.team], this.world.layout);
             slots[entry.team]++;
             const vehicle = match.addVehicle({
                 id: entry.id,
