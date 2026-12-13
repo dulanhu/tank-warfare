@@ -1,4 +1,3 @@
-
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
 import { World } from "./world.js";
 import { Tank3D } from "./entities/Tank3D.js";
@@ -23,10 +22,8 @@ let reloadTimer = 0;
 // Mouse position controls camera orbit.
 let mouseX = 0;
 let mouseY = 0;
-
 let cameraYawOffset = 0;
 
-// FIX: Define the missing camera pitch constant.
 const CAMERA_BASE_PITCH = 0.30;
 let cameraPitch = CAMERA_BASE_PITCH;
 
@@ -50,11 +47,13 @@ const effects = [];
 
 const shellGeometry = new THREE.SphereGeometry(0.09, 12, 12);
 const shellMaterial = new THREE.MeshBasicMaterial({ color: 0xffd28a });
+
 const trailMaterial = new THREE.MeshBasicMaterial({
     color: 0xff9b43,
     transparent: true,
     opacity: 0.65
 });
+
 const effectMaterial = new THREE.MeshBasicMaterial({
     color: 0xff7b22,
     transparent: true,
@@ -337,7 +336,7 @@ function updateTurret(deltaTime) {
     player.setGunElevation(gunElevation);
 }
 
-// Camera orbit: cursor position directly controls orbit.
+// Camera orbit
 function updateCamera(deltaTime) {
     const tankPosition = new THREE.Vector3();
     player.hull.getWorldPosition(tankPosition);
@@ -345,18 +344,23 @@ function updateCamera(deltaTime) {
     const hullYaw = player.hull.rotation.y;
 
     const desiredYaw = -mouseX * CAMERA_YAW_RANGE;
+
     const desiredPitch = THREE.MathUtils.clamp(
-        0.30 - mouseY * CAMERA_PITCH_RANGE,
+        CAMERA_BASE_PITCH - mouseY * CAMERA_PITCH_RANGE,
         0.08,
         0.85
     );
 
     const smoothing = 1 - Math.exp(-7 * deltaTime);
 
-    cameraYawOffset += (desiredYaw - cameraYawOffset) * smoothing;
-    cameraPitch += (desiredPitch - cameraPitch) * smoothing;
+    cameraYawOffset +=
+        (desiredYaw - cameraYawOffset) * smoothing;
 
-    const cameraYaw = hullYaw - cameraYawOffset;
+    cameraPitch +=
+        (desiredPitch - cameraPitch) * smoothing;
+
+    // FIX: Addition prevents the camera orbit from being reversed.
+    const cameraYaw = hullYaw + cameraYawOffset;
 
     const horizontalDistance =
         CAMERA_DISTANCE * Math.cos(cameraPitch);
