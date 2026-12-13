@@ -48,23 +48,34 @@ export class CameraRig {
         return this.mode === "sight" ? SIGHT_ZOOMS[this.zoomIndex] : 1;
     }
 
-    toggleSight() {
+    // aimPoint: the point currently under the crosshair. Switching views
+    // keeps it under the crosshair, so the aim doesn't jump.
+    toggleSight(aimPoint) {
         this.mode = this.mode === "third" ? "sight" : "third";
 
-        // Keep the aim inside the sight's range of view.
-        if (this.mode === "sight") {
-            this.pitch = THREE.MathUtils.clamp(
-                this.pitch - 0.12,
-                SIGHT_PITCH_MIN,
-                SIGHT_PITCH_MAX
-            );
-        } else {
-            this.pitch = THREE.MathUtils.clamp(
-                this.pitch + 0.12,
-                PITCH_MIN,
-                PITCH_MAX
-            );
+        if (aimPoint) {
+            const from = new THREE.Vector3();
+            if (this.mode === "sight") {
+                this.player.turret.updateWorldMatrix(true, false);
+                from.copy(this.player.sightOffset || SIGHT_OFFSET)
+                    .applyMatrix4(this.player.turret.matrixWorld);
+            } else {
+                this.player.hull.getWorldPosition(from);
+                from.y += ORBIT_HEIGHT + CAMERA_LIFT * 0.5;
+            }
+
+            const direction = aimPoint.clone().sub(from);
+            if (direction.lengthSq() > 1) {
+                direction.normalize();
+                this.yaw = Math.atan2(direction.x, direction.z);
+                this.pitch = -Math.asin(THREE.MathUtils.clamp(direction.y, -1, 1));
+            }
         }
+
+        const [minPitch, maxPitch] = this.mode === "sight"
+            ? [SIGHT_PITCH_MIN, SIGHT_PITCH_MAX]
+            : [PITCH_MIN, PITCH_MAX];
+        this.pitch = THREE.MathUtils.clamp(this.pitch, minPitch, maxPitch);
 
         // Hide our own tank from inside the sight.
         this.player.hull.visible = this.mode === "third";

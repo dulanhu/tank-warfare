@@ -48,6 +48,9 @@ export class Input {
 
         document.addEventListener("mousemove", e => {
             if (!this.locked) return;
+            // Some browsers report one huge jump right after the pointer
+            // locks or the window regains focus; drop those.
+            if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
             this.mouseDX += e.movementX;
             this.mouseDY += e.movementY;
         });
