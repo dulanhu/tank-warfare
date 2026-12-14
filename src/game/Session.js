@@ -5,6 +5,7 @@ import { Bot } from "./Bot.js";
 import { Hud } from "../ui/Hud.js";
 import { CombatFeed } from "../ui/CombatFeed.js";
 import { ObjectiveHud } from "../ui/ObjectiveHud.js";
+import { NameTags } from "../ui/NameTags.js";
 import { Minimap } from "../ui/Minimap.js";
 import { KillCam } from "./KillCam.js";
 import { Spectator } from "./Spectator.js";
@@ -91,6 +92,7 @@ export class Session {
         document.body.appendChild(this.edgeWarning);
         this.feed = new CombatFeed();
         this.objectiveHud = new ObjectiveHud(this.objectives, this.world.camera);
+        this.nameTags = new NameTags(match, this.world.camera);
         this.minimap = new Minimap(this.world, this.objectives);
         this.controller = new PlayerController(match, this.player, this.input, this.hud);
         this.hud.setLocked(this.input.locked);
@@ -272,6 +274,8 @@ export class Session {
         const view = viewed && viewed.team === this.player.team ? viewed : this.player;
         this.feed.update(dt);
         this.objectiveHud.update(view);
+        // No tags while the kill cam replays the shot that got you.
+        this.nameTags.update(this.killCam && !this.spectator ? null : view);
         this.minimap.update(dt, view, this.match.vehicles);
         this.updateEdgeWarning();
 
@@ -363,6 +367,7 @@ export class Session {
         this.player.controls.mgFire = false;
         this.hud.setVisible(!paused && this.player.alive);
         this.objectiveHud.setVisible(!paused);
+        this.nameTags.setVisible(!paused);
     }
 
     updateEdgeWarning() {
@@ -389,6 +394,7 @@ export class Session {
         this.killCam = this.spectator = null;
         this.hud.setVisible(false);
         this.objectiveHud.setVisible(false);
+        this.nameTags.setVisible(false);
         for (const e of [this.feed.root, this.feed.incoming, this.feed.kills, this.feed.banner, this.feed.popups]) e.style.display = "none";
     }
 
@@ -402,6 +408,7 @@ export class Session {
         this.hud.dispose();
         this.feed.dispose();
         this.objectiveHud.dispose();
+        this.nameTags.dispose();
         this.objectives.dispose();
         this.match.dispose();
         const status = document.getElementById("vehicle-status");

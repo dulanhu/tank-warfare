@@ -580,6 +580,38 @@ canvas {
 .point-marker.enemy .marker-letter { border-color: var(--enemy); background: rgba(255, 90, 74, 0.45); }
 .point-marker .marker-distance { color: #eee; font-size: 11px; margin-top: 2px; }
 
+/* Teammates' name tags */
+.name-tags { position: fixed; inset: 0; pointer-events: none; z-index: 85; }
+.name-tag {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 50% 100%;
+    text-align: center;
+    white-space: nowrap;
+    font: bold 14px Arial, sans-serif;
+    color: #9cc8ff;
+    text-shadow: 0 0 3px #000, 1px 1px 2px #000;
+}
+.name-tag-name {
+    padding: 1px 7px;
+    border-radius: 3px;
+    background: rgba(20, 60, 120, 0.55);
+    border: 1px solid rgba(76, 155, 255, 0.8);
+    color: #dcebff;
+}
+.name-tag-kind { display: none; font-size: 11px; font-weight: normal; color: #9cc8ff; margin-top: 1px; }
+.name-tag.near .name-tag-kind { display: block; }
+.name-tag-arrow {
+    width: 0;
+    height: 0;
+    margin: 2px auto 0;
+    border-left: 6px solid transparent;
+    border-right: 6px solid transparent;
+    border-top: 8px solid var(--ally);
+    filter: drop-shadow(0 0 2px #000);
+}
+
 .kill-feed { top: 96px; }
 
 
