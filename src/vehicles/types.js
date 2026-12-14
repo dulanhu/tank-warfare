@@ -14,7 +14,8 @@ import { SHELLS } from "../weapons/Ballistics.js";
 // 120 km/h on roads, 6 km/h swimming, aluminium armour up to 32 mm,
 // turret traverse 30°/s, elevation -7° to +10° at 5°/s, two rifles
 // ready to fire); Wikipedia "M40 recoilless rifle" (106 mm M40, M344A1
-// HEAT and M346A1 HEP-T, M8C .50 spotting rifle). Estimates are marked.
+// HEAT, M8C .50 spotting rifle). The R3 carries HEAT only. Estimates
+// are marked.
 
 const deg = THREE.MathUtils.degToRad;
 
@@ -46,7 +47,9 @@ export const DSHK = {
     reload: 8,
     speed: 850,
     range: 1500,
-    penetration: 20,             // mm at short range (estimate)
+    penetration: 28,             // mm close in; B-32 armour-piercing
+                                 // rounds are listed at about 20 mm at
+                                 // 500 m, so it falls off with range
     traverse: deg(70),
     minPitch: deg(-5),
     maxPitch: deg(80),
@@ -133,11 +136,10 @@ export const VEHICLE_TYPES = {
         Model: R3Model,
         armor: R3_ARMOR,
         drive: R3_DRIVE,
-        // Stowage in the hull is an estimate (10 rounds); two are in the
-        // rifles, ready to fire.
+        // HEAT only. Stowage in the hull is an estimate (10 rounds); two
+        // are in the rifles, ready to fire.
         shells: [
-            { shell: SHELLS.M344A1, ammo: 8 },
-            { shell: SHELLS.M346A1, ammo: 4 }
+            { shell: SHELLS.M344A1, ammo: 12 }
         ],
         // The rifles are loaded from outside, so a full reload of both
         // takes a long time (estimate). The two loaded rounds can be fired

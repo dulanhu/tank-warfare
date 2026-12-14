@@ -106,7 +106,8 @@ export const R3_ARMOR_PARTS = [
 export const R3_MODULES = [
     { id: "driver", name: "Driver", crew: true, frame: "hull", min: [-0.3, 0.42, 1.05], max: [0.3, 1.4, 1.85] },
     { id: "commander", name: "Commander", crew: true, frame: "hull", min: [-0.68, 0.42, 0.15], max: [-0.12, 1.42, 0.95] },
-    { id: "gunner", name: "Gunner", crew: true, frame: "hull", min: [-0.3, 0.7, -1.3], max: [0.3, 1.5, -0.5] },
+    // The gunner's head and shoulders are up in the small turret.
+    { id: "gunner", name: "Gunner", crew: true, frame: "hull", min: [-0.3, 0.7, -1.3], max: [0.3, 1.85, -0.5] },
     { id: "loader", name: "Loader", crew: true, frame: "hull", min: [0.12, 0.42, -0.45], max: [0.68, 1.35, 0.3] },
     { id: "ammoFront", name: "Ammo rack", ammo: true, frame: "hull", min: [0.25, 0.42, 0.4], max: [0.68, 0.95, 1.1] },
     { id: "ammoHull", name: "Ammo rack", ammo: true, frame: "hull", min: [-0.68, 0.42, -1.05], max: [-0.35, 1.0, -0.1] },
