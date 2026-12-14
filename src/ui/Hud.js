@@ -357,6 +357,7 @@ export class Hud {
             : loaded ? "Ready" : "Empty";
         // Twin rifles: how many of them are loaded.
         if (clip > 1) status = `${ready} / ${clip} ready` + (state.reloadFraction > 0 ? ` · loading ${state.reloadSeconds.toFixed(1)} s` : "");
+        if (v?.rearm.active) status += " · rearming";
 
         const slot = (key, icon, count, classes, fill = 0, title = "") =>
             `<div class="slot ${classes}" title="${title}"><span class="slot-key">${key}</span>${icon}` +

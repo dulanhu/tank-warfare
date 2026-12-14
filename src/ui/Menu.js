@@ -37,6 +37,7 @@ export const CONTROLS = [
     ["6", "Fire extinguisher, when your tank is burning"],
     ["0", "Ask a teammate close by for a tow, agree to one, or let go"],
     ["=", "New crew, inside a capture point your team holds"],
+    ["Sit still", "Rearm: stop inside a capture point your team holds"],
     ["C (hold)", "Look around without moving the gun"],
     ["Esc", "Pause"]
 ];

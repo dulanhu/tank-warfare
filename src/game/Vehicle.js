@@ -17,6 +17,10 @@ const WALL_STOP_THRESHOLD = 0.7;
 // Parts the crew can patch up in the field, and how long it takes.
 const REPAIRABLE = ["engine", "transmission", "trackL", "trackR", "barrel", "breech", "turretDrive"];
 const REPAIR_TIME = 14;
+// Rearming: sit still in a capture point your team holds and one round
+// (or one machine-gun belt) comes aboard every few seconds (estimate).
+const REARM_TIME = 4;
+const REARM_STILL_SPEED = 0.3;
 // Depth at which a floating hull lifts off the bottom, and how deep the
 // hull then sits (estimates for the R3).
 const FLOAT_DEPTH = 1.1;
@@ -64,6 +68,7 @@ export class Vehicle {
         this.mg = new MachineGun(this);
         // Field actions: timers run while in progress, then a cooldown.
         this.actions = { extTimer: 0, extCd: 0, crewTimer: 0, crewCd: 0 };
+        this.rearm = { timer: 0, active: false };
         this.fireTime = 0;
 
         // Weapons. `loaded` holds the rounds ready to fire: one in the
@@ -271,6 +276,7 @@ export class Vehicle {
         }
 
         this.updateRepairs(dt);
+        this.updateRearm(dt);
         if (this.match.authoritative) this.updateActions(dt);
         this.updateFire(dt);
         if (!this.alive) return;
@@ -355,6 +361,57 @@ export class Vehicle {
     get canRefillCrew() {
         const a = this.actions;
         return this.alive && a.crewCd <= 0 && a.crewTimer <= 0 && this.inFriendlyPoint && this.crewHurt;
+    }
+
+    // Rounds of each kind short of a full load, counting what is in the
+    // gun or being loaded.
+    ammoShort(shell) {
+        const start = this.type.shells.find(s => s.shell === shell)?.ammo ?? 0;
+        const aboard = this.ammo[shell.id] + this.loaded.filter(s => s === shell).length +
+            (this.loadingShell === shell ? 1 : 0);
+        return start - aboard;
+    }
+
+    get needsAmmo() {
+        return this.shells.some(s => this.ammoShort(s) > 0) || this.mg.reserve < this.mg.spec.reserve;
+    }
+
+    // Sitting still in a point your team holds brings ammunition aboard:
+    // a shell every REARM_TIME seconds, the kind you are shortest of
+    // first, and a machine-gun belt alongside. The driver of a vehicle
+    // keeps its ammunition count, so this runs on that computer.
+    updateRearm(dt) {
+        const r = this.rearm;
+        const still = Math.abs(this.drive.speed) < REARM_STILL_SPEED;
+        const can = still && this.crewCount > 0 && this.inFriendlyPoint && this.needsAmmo;
+        if (!can) {
+            r.timer = 0;
+            r.active = false;
+            return;
+        }
+        if (!r.active) {
+            r.active = true;
+            this.match.emit("rearmStart", this);
+        }
+        r.timer += dt;
+        if (r.timer < REARM_TIME) return;
+        r.timer -= REARM_TIME;
+
+        let best = null;
+        for (const shell of this.shells) {
+            const short = this.ammoShort(shell);
+            if (short > 0 && (!best || short > best.short)) best = { shell, short };
+        }
+        if (best) this.ammo[best.shell.id] += 1;
+        const mg = this.mg;
+        if (mg.reserve < mg.spec.reserve) mg.reserve = Math.min(mg.spec.reserve, mg.reserve + mg.spec.belt);
+        if (best && !this.loadingShell) this.startReload();
+
+        if (!this.needsAmmo) {
+            r.active = false;
+            r.timer = 0;
+            this.match.emit("rearmDone", this);
+        }
     }
 
     updateActions(dt) {

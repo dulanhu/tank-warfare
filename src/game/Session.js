@@ -175,6 +175,12 @@ export class Session {
             if (name === "ext") feed.showPopup("6", "Fire is out", "ally");
             if (name === "crew") feed.showPopup("=", "Crew back to full strength", "ally");
         });
+        match.on("rearmStart", vehicle => {
+            if (vehicle === player) feed.showPopup("1", "Rearming: stay still in the point", "ally", 3);
+        });
+        match.on("rearmDone", vehicle => {
+            if (vehicle === player) feed.showPopup("1", "Ammunition full", "ally");
+        });
         match.on("actionCancelled", (vehicle, name) => {
             if (vehicle === player && name === "crew") feed.showPopup("=", "Crew change stopped: you left the point", "enemy");
         });
