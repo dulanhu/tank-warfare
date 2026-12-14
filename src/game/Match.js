@@ -1,8 +1,8 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
 import { raycastSegment } from "../systems/Collision.js";
 import { dragFactor, stepShell } from "../weapons/Ballistics.js";
-import { resolveShellHit, externalBlast, SHELL_COMBAT } from "../combat/Damage.js";
-import { traceArmor } from "../combat/T54Armor.js";
+import { resolveShellHit, externalBlast, blastRadius } from "../combat/Damage.js";
+import { traceArmor } from "../combat/Armor.js";
 import { Effects } from "../effects/Effects.js";
 import { Vehicle } from "./Vehicle.js";
 import { GRACE_SECONDS } from "./rules.js";
@@ -81,7 +81,7 @@ export class Match {
             if (along < 0 || along > best + 5) continue;
             if (toCentre.lengthSq() - along * along > 30) continue;
 
-            const hits = traceArmor(v.frames(), origin, end);
+            const hits = traceArmor(v.armor, v.frames(), origin, end);
             if (hits.length && hits[0].t * maxDistance < best) {
                 best = hits[0].t * maxDistance;
                 vehicle = v;
@@ -135,6 +135,17 @@ export class Match {
             color: 0xb9ad98, size: 1.5, endSize: 6, life: 2.2, opacity: 0.6,
             velocity: direction.clone().multiplyScalar(4), drag: 1.5, gravity: -0.3
         });
+        // A recoilless rifle blows a long cloud of gas and dust out of
+        // the back, which gives away where it fired from.
+        if (owner?.type?.clip > 1) {
+            const back = start.clone().addScaledVector(direction, -4.6);
+            for (let i = 0; i < 4; i++) {
+                this.effects.sprite("smoke", back.clone().addScaledVector(direction, -i * 1.6), {
+                    color: 0xc8b898, size: 2 + i * 0.6, endSize: 7 + i * 1.5, life: 2.6, opacity: 0.55,
+                    velocity: direction.clone().multiplyScalar(-6 - i * 2), drag: 1.4, gravity: -0.2
+                });
+            }
+        }
 
         const entry = {
             owner,
@@ -216,7 +227,7 @@ export class Match {
             const closest = start.clone().addScaledVector(direction, along);
             if (closest.distanceToSquared(vehicle.centre) > 49) continue;
 
-            const hits = traceArmor(vehicle.frames(), start, end);
+            const hits = traceArmor(vehicle.armor, vehicle.frames(), start, end);
             if (hits.length && (!best || hits[0].t < best.t)) best = { vehicle, t: hits[0].t };
         }
 
@@ -299,7 +310,9 @@ export class Match {
     }
 
     onWorldHit(entry, point, normal, direction, kind) {
-        const explosive = SHELL_COMBAT[entry.shell.id].kind === "he";
+        // Anything with a real filler bursts on the ground; armour-piercing
+        // rounds just dig in.
+        const explosive = entry.shell.kind !== "aphe" && (entry.shell.tnt || 0) > 0;
         const effects = this.effects;
 
         if (kind === "ground") {
@@ -316,14 +329,18 @@ export class Match {
         this.emit("impact", entry, point, kind);
     }
 
-    // High explosive landing near a tank can still break tracks or the gun.
+    // An explosion near a vehicle can still break tracks, wheels or the
+    // gun, and a big one can burst a thin hull and kill the crew with the
+    // pressure wave (see combat/Damage.js).
     blastNearby(entry, point) {
-        const radius = SHELL_COMBAT[entry.shell.id].blastRadius;
+        const tnt = entry.shell.tnt || 0;
+        const radius = blastRadius(tnt);
         for (const vehicle of this.vehicles) {
             if (!vehicle.alive) continue;
             if (vehicle.centre.distanceTo(point) > radius + 4) continue;
+            if (vehicle.spawnProtected && vehicle.team !== entry.owner?.team) continue;
             const report = this.newReport(entry, vehicle, point, "hit");
-            externalBlast(vehicle, point, radius, report);
+            externalBlast(vehicle, point, tnt, report);
             if (report.events.length) {
                 vehicle.afterHit(report, entry.owner);
                 this.emit("hit", report, point, entry.owner, vehicle);

@@ -731,7 +731,7 @@ canvas {
     font: bold 20px Arial, sans-serif;
 }
 
-.choices { display: flex; gap: 6px; }
+.choices { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 
 .choice {
     padding: 7px 12px;

@@ -112,7 +112,7 @@ export class KillCam {
             who.textContent = "Your tank was knocked out";
         }
         const facts = [];
-        if (this.killer) facts.push("T-54");
+        if (this.killer) facts.push(this.killer.type.name);
         const range = this.report?.distance || this.distance;
         if (this.killer && range) facts.push(`${Math.round(range)} m`);
         const shellId = this.flight?.shell?.id || this.report?.shell?.id;

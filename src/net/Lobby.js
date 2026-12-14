@@ -1,6 +1,10 @@
 import { createTransport } from "./Transport.js";
 import { randomMap, getMap } from "../maps/maps.js";
 import { randomWeather } from "../world/weather.js";
+import { VEHICLE_TYPES, botVehicle } from "../vehicles/types.js";
+
+const cleanVehicle = id => (VEHICLE_TYPES[id] ? id : "t54");
+const cleanBotVehicles = id => (id === "mixed" || VEHICLE_TYPES[id] ? id : "mixed");
 
 // A lobby: one player hosts, friends join with a short code, everyone picks
 // a team, and the host adds bots and starts the battle. The host's computer
@@ -38,6 +42,7 @@ export class Lobby {
         this.players = [];
         this.bots = [0, 0];
         this.difficulty = "normal";
+        this.botVehicles = "mixed";
         this.inBattle = false;
         this.connections = new Map();   // host: player id -> connection
         this.hostConnection = null;     // client: connection to the host
@@ -64,7 +69,7 @@ export class Lobby {
             }
         }
         lobby.selfId = lobby.transport.id;
-        lobby.players = [{ id: lobby.selfId, name: cleanName(name), team: 0, host: true }];
+        lobby.players = [{ id: lobby.selfId, name: cleanName(name), team: 0, vehicle: "t54", host: true }];
         lobby.transport.onConnection = connection => lobby.accept(connection);
         return lobby;
     }
@@ -106,6 +111,7 @@ export class Lobby {
             players: this.players,
             bots: this.bots,
             difficulty: this.difficulty,
+            botVehicles: this.botVehicles,
             inBattle: this.inBattle,
             status: this.inBattle
                 ? "A battle is in progress. The next one can start when it ends."
@@ -131,6 +137,7 @@ export class Lobby {
             id: connection.id,
             name: cleanName(connection.metadata.name),
             team: counts[1] < counts[0] ? 1 : 0,
+            vehicle: "t54",
             host: false
         };
         this.players.push(player);
@@ -155,6 +162,10 @@ export class Lobby {
             const team = message.team === 1 ? 1 : 0;
             if (this.players.filter(p => p.team === team).length + this.bots[team] < MAX_PER_TEAM) player.team = team;
             this.share();
+        } else if (message.t === "vehicle") {
+            if (this.inBattle) return;
+            player.vehicle = cleanVehicle(message.vehicle);
+            this.share();
         } else {
             this.battle?.fromClient(player.id, message);
         }
@@ -163,7 +174,7 @@ export class Lobby {
     // Sends the lobby list to everyone.
     share() {
         if (!this.isHost) return;
-        const state = { players: this.players, bots: this.bots, difficulty: this.difficulty, inBattle: this.inBattle };
+        const state = { players: this.players, bots: this.bots, difficulty: this.difficulty, botVehicles: this.botVehicles, inBattle: this.inBattle };
         this.broadcast({ t: "lobby", state });
         this.onChange?.();
     }
@@ -186,7 +197,16 @@ export class Lobby {
         }
     }
 
-    setBots(blue, red, difficulty) {
+    // Which vehicle this player drives in the next battle.
+    setVehicle(vehicle) {
+        if (this.isHost) {
+            if (this.self) this.fromClient(this.self, { t: "vehicle", vehicle });
+        } else {
+            this.hostConnection?.send({ t: "vehicle", vehicle });
+        }
+    }
+
+    setBots(blue, red, difficulty, botVehicles) {
         if (!this.isHost) return;
         for (const team of [0, 1]) {
             const humans = this.players.filter(p => p.team === team).length;
@@ -194,6 +214,7 @@ export class Lobby {
             this.bots[team] = Math.max(0, Math.min(MAX_PER_TEAM - humans, wanted | 0));
         }
         if (["easy", "normal", "hard"].includes(difficulty)) this.difficulty = difficulty;
+        if (botVehicles) this.botVehicles = cleanBotVehicles(botVehicles);
         this.share();
     }
 
@@ -204,10 +225,11 @@ export class Lobby {
         let nameIndex = Math.floor(Math.random() * BOT_NAMES.length);
         for (const team of [0, 1]) {
             for (const p of this.players.filter(p => p.team === team)) {
-                roster.push({ id: p.id, name: p.name, team, human: true });
+                roster.push({ id: p.id, name: p.name, team, human: true, vehicle: cleanVehicle(p.vehicle) });
             }
             for (let i = 0; i < this.bots[team]; i++) {
-                roster.push({ id: `bot-${team}-${i}`, name: BOT_NAMES[nameIndex++ % BOT_NAMES.length], team, human: false });
+                roster.push({ id: `bot-${team}-${i}`, name: BOT_NAMES[nameIndex++ % BOT_NAMES.length], team, human: false,
+                    vehicle: botVehicle(this.botVehicles) });
             }
         }
         if (!roster.some(e => e.team === 0) || !roster.some(e => e.team === 1)) {
@@ -244,6 +266,7 @@ export class Lobby {
                 this.players = s.players;
                 this.bots = s.bots;
                 this.difficulty = s.difficulty;
+                this.botVehicles = s.botVehicles || "mixed";
                 this.inBattle = s.inBattle;
                 this.onChange?.();
                 break;

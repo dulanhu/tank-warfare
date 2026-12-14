@@ -1,6 +1,6 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
 import { CameraRig } from "../controls/CameraRig.js";
-import { SHELL_TYPES, ballisticsAt } from "../weapons/Ballistics.js";
+import { ballisticsAt } from "../weapons/Ballistics.js";
 import { TOW_REACH } from "./Equipment.js";
 import { StatusPanel } from "../ui/StatusPanel.js";
 
@@ -66,7 +66,7 @@ export class PlayerController {
         if (input.wasPressed("Mouse2") && rig.mode === "sight") rig.cycleSightZoom();
         rig.zoomHeld = rig.mode === "third" && input.isDown("Mouse2");
 
-        SHELL_TYPES.forEach((_, i) => {
+        vehicle.shells.forEach((_, i) => {
             if (input.wasPressed(`Digit${i + 1}`)) vehicle.selectShell(i);
         });
 

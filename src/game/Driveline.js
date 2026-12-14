@@ -1,4 +1,5 @@
-// Engine, gearbox and ground model for the T-54.
+// Engine, gearbox and ground model. The T-54's figures are below; other
+// vehicles pass their own spec (see src/vehicles).
 //
 // Public figures for the real tank: combat weight about 36 t, V-54
 // diesel of 520 hp (388 kW) at 2000 rpm, five forward gears and one
@@ -35,12 +36,29 @@ export const GROUND = {
     water: { roll: 0.18, grip: 0.5, steer: 0.72, label: "water" }
 };
 
-// Share of full power at a given engine speed (a typical diesel curve).
-function powerShare(rpm) {
-    if (rpm <= 800) return 0.42;
-    if (rpm <= 1400) return 0.42 + (rpm - 800) / 600 * 0.42;
-    if (rpm <= 2000) return 0.84 + (rpm - 1400) / 600 * 0.16;
-    return Math.max(0, 1 - (rpm - 2000) / 150);
+// Wheels roll more easily than tracks on hard ground but sink in soft
+// ground. These factors scale the track figures above; they are this
+// game's estimates for a light 4x4 on large tyres.
+export const WHEELED_GROUND = {
+    road: { roll: 0.5, grip: 1.0 },
+    dirt: { roll: 0.75, grip: 0.95 },
+    rock: { roll: 0.85, grip: 0.9 },
+    grass: { roll: 0.95, grip: 0.9 },
+    sand: { roll: 1.6, grip: 0.8 },
+    mud: { roll: 1.7, grip: 0.7 },
+    ash: { roll: 1.4, grip: 0.8 },
+    snow: { roll: 1.3, grip: 0.75 },
+    water: { roll: 1.0, grip: 1.0 }
+};
+
+// Share of full power at a given engine speed (a typical diesel curve),
+// with the engine speed given as a share of the governed maximum.
+function powerShare(rpm, maxRpm) {
+    const x = rpm / maxRpm;
+    if (x <= 0.4) return 0.42;
+    if (x <= 0.7) return 0.42 + (x - 0.4) / 0.3 * 0.42;
+    if (x <= 1) return 0.84 + (x - 0.7) / 0.3 * 0.16;
+    return Math.max(0, 1 - (x - 1) / 0.075);
 }
 
 export class Driveline {
@@ -55,6 +73,7 @@ export class Driveline {
     }
 
     gearTop(gear) {
+        if (gear > this.spec.gearTopSpeeds.length) gear = this.spec.gearTopSpeeds.length;
         return gear < 0 ? this.spec.reverseTopSpeed : this.spec.gearTopSpeeds[gear - 1];
     }
 
@@ -62,6 +81,10 @@ export class Driveline {
     // steer: 0..1 amount of turning, ground: an entry of GROUND.
     update(dt, throttle, slope, steer, ground) {
         const s = this.spec;
+        if (s.wheeled) {
+            const f = WHEELED_GROUND[ground.label === "hard ground" ? "dirt" : ground.label] || WHEELED_GROUND.dirt;
+            ground = { ...ground, roll: ground.roll * f.roll, grip: ground.grip * f.grip };
+        }
         const mass = s.mass;
         const normal = mass * G * Math.sqrt(Math.max(0, 1 - slope * slope));
 
@@ -82,7 +105,7 @@ export class Driveline {
         // Engine speed follows the track speed; below about a fifth of
         // the gear's range the clutch slips and holds the revs up.
         const linked = s.idleRpm + (s.maxRpm - s.idleRpm) * speed / top;
-        const clutchRpm = 1150;
+        const clutchRpm = s.maxRpm * 0.575;
         const targetRpm = wants !== 0 ? Math.max(linked, clutchRpm) : Math.max(linked, s.idleRpm);
         this.rpm += (targetRpm - this.rpm) * Math.min(1, dt * 6);
 
@@ -90,7 +113,7 @@ export class Driveline {
             // Pressing the other way brakes.
             brakeForce = mass * s.brakeDeceleration;
         } else if (wants !== 0 && this.canDrive && this.shiftTimer === 0 && this.gear !== 0) {
-            const power = s.power * this.powerFactor * powerShare(this.rpm) * Math.abs(throttle) * s.efficiency;
+            const power = s.power * this.powerFactor * powerShare(this.rpm, s.maxRpm) * Math.abs(throttle) * s.efficiency;
             driveForce = power / Math.max(speed, 0.9);
 
             // Can't go faster than the gear allows at full revs.
@@ -101,7 +124,7 @@ export class Driveline {
         }
 
         // Resistances.
-        const rolling = normal * (ground.roll + steer * 0.06 / ground.steer);
+        const rolling = normal * (ground.roll + steer * (s.steerDrag ?? 0.06) / ground.steer);
         const grade = mass * G * slope;
         const air = 0.5 * 1.2 * s.dragCoefficient * s.frontalArea * speed * speed;
 
@@ -153,7 +176,7 @@ export class Driveline {
 
         this.sinceShift = (this.sinceShift || 0) + 1 / 60;
 
-        if (wants > 0 && ratio > 0.96 && this.gear < 5 && this.canPull(this.gear + 1, speed)) {
+        if (wants > 0 && ratio > 0.96 && this.gear < this.spec.gearTopSpeeds.length && this.canPull(this.gear + 1, speed)) {
             this.selectGear(this.gear + 1);
             this.sinceShift = 0;
         } else if (this.gear > 1 && (ratio < 0.27 || (ratio < 0.42 && this.sinceShift > 2))) {
@@ -172,7 +195,7 @@ export class Driveline {
         speed -= (this.resistance || 0) / s.mass * s.shiftTime;
         if (speed / this.gearTop(gear) < 0.31) return false;
         const rpm = s.idleRpm + (s.maxRpm - s.idleRpm) * speed / this.gearTop(gear);
-        const force = s.power * this.powerFactor * powerShare(rpm) * s.efficiency / Math.max(speed, 0.9);
+        const force = s.power * this.powerFactor * powerShare(rpm, s.maxRpm) * s.efficiency / Math.max(speed, 0.9);
         return force > (this.resistance || 0) * 1.25;
     }
 

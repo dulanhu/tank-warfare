@@ -5,6 +5,7 @@ import { Menu } from "./ui/Menu.js";
 import { Session } from "./game/Session.js";
 import { Tutorial } from "./game/Tutorial.js";
 import { Lobby } from "./net/Lobby.js";
+import { botVehicle } from "./vehicles/types.js";
 import { NetBattle } from "./net/NetBattle.js";
 import { MAPS, getMap, randomMap } from "./maps/maps.js";
 import { getWeather, randomWeather } from "./world/weather.js";
@@ -31,7 +32,8 @@ const menu = new Menu({
     onCreateLobby: name => createLobby(name),
     onJoinLobby: (code, name) => joinLobby(code, name),
     onLobbyTeam: team => lobby?.setTeam(team),
-    onLobbyBots: (blue, red, difficulty) => lobby?.setBots(blue, red, difficulty),
+    onLobbyBots: (blue, red, difficulty, botVehicles) => lobby?.setBots(blue, red, difficulty, botVehicles),
+    onLobbyVehicle: vehicle => lobby?.setVehicle(vehicle),
     onLobbyStart: () => {
         lobbyError = lobby?.start() || "";
         if (lobbyError) showLobby();
@@ -103,9 +105,10 @@ async function startPractice(settings) {
 }
 
 function beginPractice(settings) {
-    const roster = [{ id: "you", name: "You", team: 0, kind: "player" }];
-    for (let i = 0; i < settings.allies; i++) roster.push({ id: `ally-${i}`, team: 0, kind: "bot" });
-    for (let i = 0; i < settings.enemies; i++) roster.push({ id: `enemy-${i}`, team: 1, kind: "bot" });
+    const roster = [{ id: "you", name: "You", team: 0, kind: "player", vehicle: settings.vehicle || "t54" }];
+    const bots = settings.botVehicles || "mixed";
+    for (let i = 0; i < settings.allies; i++) roster.push({ id: `ally-${i}`, team: 0, kind: "bot", vehicle: botVehicle(bots) });
+    for (let i = 0; i < settings.enemies; i++) roster.push({ id: `enemy-${i}`, team: 1, kind: "bot", vehicle: botVehicle(bots) });
 
     session = new Session({
         world,
@@ -235,6 +238,7 @@ async function createLobby(name) {
     menu.showMessage("MULTIPLAYER", "Creating a lobby…", null);
     try {
         setupLobby(await Lobby.create(name));
+        lobby?.setVehicle(menu.settings.vehicle || "t54");
     } catch (error) {
         menu.showMultiplayer(error.message);
     }
@@ -244,6 +248,7 @@ async function joinLobby(code, name) {
     menu.showMessage("MULTIPLAYER", `Joining lobby ${code}…`, null);
     try {
         setupLobby(await Lobby.join(code, name));
+        lobby?.setVehicle(menu.settings.vehicle || "t54");
     } catch (error) {
         menu.showMultiplayer(error.message);
     }
@@ -288,6 +293,7 @@ async function startNetBattle(rosterIn, difficulty, mapId, weatherId) {
         id: e.id,
         name: e.id === lobby.selfId ? `${e.name}` : e.name,
         team: e.team,
+        vehicle: e.vehicle,
         kind: e.id === lobby.selfId ? "player" : (lobby.isHost && !e.human ? "bot" : "remote")
     }));
 

@@ -36,7 +36,7 @@ export function spawnSlot(team, index, layout) {
 export class Session {
     // options: { world, input, playerTeam, playerName, roster, difficulty,
     //            objectives (custom list), onEnd(result), net }
-    // roster: [{ id, name, team, kind: "player" | "bot" | "remote" }]
+    // roster: [{ id, name, team, kind: "player" | "bot" | "remote", vehicle }]
     constructor(options) {
         this.options = options;
         this.world = options.world;
@@ -65,6 +65,7 @@ export class Session {
                 team: entry.team,
                 isPlayer: entry.kind === "player",
                 isRemote: entry.kind === "remote",
+                vehicle: entry.vehicle,
                 x: slot.x,
                 z: slot.z,
                 yaw: slot.yaw

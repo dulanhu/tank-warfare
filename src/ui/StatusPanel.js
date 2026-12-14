@@ -1,16 +1,12 @@
-import { MODULES } from "../combat/T54Armor.js";
+// Bottom-right panel: a glowing top-down outline of your own vehicle
+// with every internal part in its real place, coloured by state, plus
+// crew, gear, engine speed and road speed. Our own design. The outline
+// of each vehicle is in src/vehicles/types.js (hologram).
 
-// Bottom-right panel: a glowing top-down outline of your own T-54 with
-// every internal part in its real place, coloured by state, plus crew,
-// gear, engine speed and road speed. Our own design.
-
-const SCALE = 24; // pixels per metre
 const WIDTH = 150;
 const HEIGHT = 196;
 const CX = WIDTH / 2;
 const CY = 98;
-const TURRET_Z = 0.4; // turret ring centre ahead of the hull centre
-const GUN_Z = 0.55;   // trunnions ahead of the turret centre
 const REPAIR_TIME = 14;
 
 const LINE = "rgba(140, 230, 215, 0.9)";
@@ -24,10 +20,7 @@ const COLOURS = {
 const CREW = [
     ["driver", "D"], ["gunner", "G"], ["commander", "C"], ["loader", "L"]
 ];
-const NAMES = {
-    engine: "Engine", transmission: "Gearbox", trackL: "Left track", trackR: "Right track",
-    barrel: "Barrel", breech: "Breech", turretDrive: "Turret drive"
-};
+const REPAIRABLE = ["engine", "transmission", "trackL", "trackR", "barrel", "breech", "turretDrive"];
 
 export class StatusPanel {
     constructor(element) {
@@ -68,7 +61,7 @@ export class StatusPanel {
     state(vehicle, id) {
         const m = vehicle.modules[id];
         if (!m) return "ok";
-        const crew = MODULES.find(x => x.id === id)?.crew;
+        const crew = m.crew;
         if (m.hp <= 0) return crew ? "dead" : "broken";
         return m.hp < (crew ? 60 : 50) ? "damaged" : "ok";
     }
@@ -76,15 +69,16 @@ export class StatusPanel {
     // Hull-frame (x, z) to panel pixels: forward is up, the tank's left
     // (+x) is on the left of the panel.
     px(x, z) {
-        return [CX - x * SCALE, CY - z * SCALE];
+        const scale = this.h.scale;
+        return [CX - x * scale, CY - z * scale];
     }
 
     // A point in the turret (or gun) frame to the hull frame.
     fromTurret(x, z, yaw, gun = false) {
-        const tz = z + (gun ? GUN_Z : 0);
+        const tz = z + (gun ? this.h.gunZ : 0);
         const c = Math.cos(yaw);
         const s = Math.sin(yaw);
-        return [x * c + tz * s, -x * s + tz * c + TURRET_Z];
+        return [x * c + tz * s, -x * s + tz * c + this.h.turretZ];
     }
 
     shape(points, fill, stroke) {
@@ -110,6 +104,8 @@ export class StatusPanel {
 
     draw(vehicle) {
         const ctx = this.ctx;
+        const h = this.h = vehicle.type.hologram;
+        const MODULES = vehicle.armor.modules;
         const r = this.ratio;
         ctx.setTransform(r, 0, 0, r, 0, 0);
         ctx.clearRect(0, 0, WIDTH, HEIGHT);
@@ -129,14 +125,14 @@ export class StatusPanel {
         const yaw = vehicle.turretYaw;
         const fire = vehicle.fire > 0;
 
-        // Tracks with tread lines.
-        for (const [side, id] of [[1, "trackL"], [-1, "trackR"]]) {
-            const x0 = side * 1.06;
-            const x1 = side * 1.63;
-            const st = this.state(vehicle, id);
-            this.shape([[x0, -3.0], [x1, -3.0], [x1, 3.0], [x0, 3.0]], st === "ok" ? "rgba(140,230,215,0.08)" : COLOURS[st], LINE);
+        // Tracks with tread lines, or wheels.
+        for (const run of h.running) {
+            const { x0, x1, z0, z1 } = run;
+            const st = this.state(vehicle, run.id);
+            this.shape([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], st === "ok" ? "rgba(140,230,215,0.08)" : COLOURS[st], LINE);
+            if (!run.treads) continue;
             ctx.strokeStyle = FAINT;
-            for (let z = -2.8; z < 3; z += 0.35) {
+            for (let z = z0 + 0.2; z < z1; z += 0.35) {
                 const [a, ay] = this.px(x0, z);
                 const [b] = this.px(x1, z);
                 ctx.beginPath();
@@ -147,7 +143,7 @@ export class StatusPanel {
         }
 
         // Hull: sharp upper glacis at the front.
-        this.shape([[1.06, -2.95], [-1.06, -2.95], [-1.06, 2.25], [-0.75, 3.0], [0.75, 3.0], [1.06, 2.25]],
+        this.shape(h.outline,
             fire ? "rgba(235, 90, 40, 0.18)" : "rgba(140, 230, 215, 0.05)", LINE);
 
         // Hull parts.
@@ -163,17 +159,19 @@ export class StatusPanel {
         const ring = [];
         for (let i = 0; i < 24; i++) {
             const a = i / 24 * Math.PI * 2;
-            ring.push(this.fromTurret(Math.sin(a) * 1.1, Math.cos(a) * 1.15 - 0.1, yaw));
+            ring.push(this.fromTurret(Math.sin(a) * h.ring.rx, Math.cos(a) * h.ring.rz + h.ring.dz, yaw));
         }
         this.shape(ring, "rgba(140, 230, 215, 0.06)", LINE);
 
-        // Barrel.
+        // Barrel (or barrels).
         const barrelState = this.state(vehicle, "barrel");
-        const b0 = this.fromTurret(0.09, 1.0, yaw, true);
-        const b1 = this.fromTurret(-0.09, 1.0, yaw, true);
-        const b2 = this.fromTurret(-0.08, 5.2, yaw, true);
-        const b3 = this.fromTurret(0.08, 5.2, yaw, true);
-        this.shape([b0, b1, b2, b3], barrelState === "ok" ? "rgba(140,230,215,0.15)" : COLOURS[barrelState], LINE);
+        for (const b of h.barrels) {
+            const b0 = this.fromTurret(b.x + b.w, b.z0, yaw, true);
+            const b1 = this.fromTurret(b.x - b.w, b.z0, yaw, true);
+            const b2 = this.fromTurret(b.x - b.w * 0.9, b.z1, yaw, true);
+            const b3 = this.fromTurret(b.x + b.w * 0.9, b.z1, yaw, true);
+            this.shape([b0, b1, b2, b3], barrelState === "ok" ? "rgba(140,230,215,0.15)" : COLOURS[barrelState], LINE);
+        }
 
         for (const m of MODULES) {
             if (m.frame === "hull" || m.crew) continue;
@@ -191,7 +189,7 @@ export class StatusPanel {
             const m = MODULES.find(x => x.id === id);
             const cx = (m.min[0] + m.max[0]) / 2;
             const cz = (m.min[2] + m.max[2]) / 2;
-            const [hx, hz] = m.frame === "hull" ? [cx, cz] : this.fromTurret(cx, cz, yaw);
+            const [hx, hz] = m.frame === "hull" ? [cx, cz] : this.fromTurret(cx, cz, yaw, m.frame === "gun");
             const [sx, sy] = this.px(hx, hz);
             const st = this.state(vehicle, id);
             ctx.beginPath();
@@ -221,22 +219,25 @@ export class StatusPanel {
 
     text(vehicle) {
         const crewAlive = CREW.filter(([id]) => vehicle.modules[id].hp > 0).length;
+        const crewTotal = CREW.length;
         const speed = Math.round(Math.abs(vehicle.speed) * 3.6);
         const rpm = Math.round((vehicle.drive.rpm || 0) / 10) * 10;
-        const crewClass = crewAlive === 4 ? "" : crewAlive >= 2 ? "warn" : "bad";
+        const crewClass = crewAlive === crewTotal ? "" : crewAlive >= 2 ? "warn" : "bad";
         const info = `
             <div class="si-label">Speed</div><div class="si-big">${speed}<small> km/h</small></div>
             <div class="si-label">Gear</div><div class="si-val">${vehicle.drive.gearLabel}</div>
             <div class="si-label">RPM</div><div class="si-val">${rpm}</div>
-            <div class="si-label">Crew</div><div class="si-val ${crewClass}">${crewAlive} / 4</div>`;
+            <div class="si-label">Crew</div><div class="si-val ${crewClass}">${crewAlive} / ${crewTotal}</div>`;
         if (info !== this.lastInfo) {
             this.info.innerHTML = info;
             this.lastInfo = info;
         }
 
         const notes = [];
-        for (const [id, name] of Object.entries(NAMES)) {
+        for (const id of REPAIRABLE) {
             const m = vehicle.modules[id];
+            if (!m) continue;
+            const name = m.name;
             if (m.hp <= 0) notes.push(`<div class="bad">${name}: repairing ${Math.max(0, Math.ceil(REPAIR_TIME - m.repair))} s</div>`);
             else if (m.hp < 50) notes.push(`<div class="warn">${name}: damaged</div>`);
         }

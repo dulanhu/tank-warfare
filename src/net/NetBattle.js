@@ -1,5 +1,5 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
-import { SHELL_TYPES } from "../weapons/Ballistics.js";
+import { shellById } from "../weapons/Ballistics.js";
 
 // Keeps one battle in step between the host and the other players.
 //
@@ -12,7 +12,6 @@ import { SHELL_TYPES } from "../weapons/Ballistics.js";
 const HOST_RATE = 1 / 15;
 const CLIENT_RATE = 1 / 20;
 
-const shellById = id => SHELL_TYPES.find(s => s.id === id) || SHELL_TYPES[0];
 const vec = a => new THREE.Vector3(a[0], a[1], a[2]);
 const arr = v => [round(v.x), round(v.y), round(v.z)];
 const round = x => Math.round(x * 1000) / 1000;

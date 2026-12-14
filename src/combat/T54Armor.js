@@ -1,12 +1,6 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
-import {
-    boxPlanes,
-    prismPlanes,
-    segmentVsPlanes,
-    segmentThroughPlanes,
-    segmentVsDome,
-    segmentVsCylinder
-} from "./Geometry.js";
+import { boxPlanes, prismPlanes } from "./Geometry.js";
+import { traceArmor as traceAny, traceModules as traceAnyModules } from "./Armor.js";
 
 // Armour layout and internal parts of the T-54 (1951), matching the
 // shapes of the 3D model in Tank3D.js.
@@ -92,7 +86,8 @@ export const ARMOR_PARTS = [
         centre: new THREE.Vector3(0, 0.04, -0.02),
         radii: new THREE.Vector3(1.17, 0.84, 1.23),
         baseY: 0,
-        kind: "armor"
+        kind: "armor",
+        thickness: normal => turretThickness(normal)
     },
     {
         type: "cylinder",
@@ -165,74 +160,29 @@ export const EXTERNAL_MODULES = [
     { id: "barrel", name: "Gun barrel" }
 ];
 
-const _a = new THREE.Vector3();
-const _b = new THREE.Vector3();
-const _d = new THREE.Vector3();
+// The T-54 in the form every vehicle uses (see combat/Armor.js).
+export const T54_ARMOR = {
+    parts: ARMOR_PARTS,
+    modules: MODULES,
+    external: EXTERNAL_MODULES,
+    // What an explosion outside the armour can damage: the track runs and
+    // the gun barrel (a line in barrel space).
+    blast: {
+        boxes: [
+            { id: "trackL", frame: "hull", min: [1.055, 0, -2.98], max: [1.635, 0.96, 2.98], damage: 110 },
+            { id: "trackR", frame: "hull", min: [-1.635, 0, -2.98], max: [-1.055, 0.96, 2.98], damage: 110 }
+        ],
+        lines: [{ id: "barrel", frame: "barrel", x: 0, y: 0, z0: 0.75, z1: 5.0, damage: 90 }]
+    },
+    isInside: (frames, point) => isInside(frames, point)
+};
 
-// frames: { hull, turret, gun, barrel } each { matrix, inverse, normalMatrix }.
-function toLocal(frame, a, b) {
-    _a.copy(a).applyMatrix4(frame.inverse);
-    _b.copy(b).applyMatrix4(frame.inverse);
-    _d.copy(_b).sub(_a);
-    return { a: _a.clone(), d: _d.clone() };
-}
-
-// Every armour surface the segment a -> b enters, nearest first.
 export function traceArmor(frames, a, b) {
-    const hits = [];
-
-    for (const part of ARMOR_PARTS) {
-        const frame = frames[part.frame];
-        const { a: la, d: ld } = toLocal(frame, a, b);
-
-        let hit = null;
-        let plate;
-
-        if (part.type === "planes") {
-            hit = segmentVsPlanes(part.planes, la, ld);
-            if (!hit) continue;
-            plate = part.faces ? part.faces[hit.plane] : { name: part.name, mm: part.mm };
-            if (plate.mm === 0) continue; // an inside face
-        } else if (part.type === "dome") {
-            hit = segmentVsDome(part.centre, part.radii, part.baseY, la, ld);
-            if (!hit) continue;
-            plate = turretThickness(hit.normal);
-        } else {
-            hit = segmentVsCylinder(part.axis, part.centre, part.half, part.r1, part.r2, la, ld);
-            if (!hit) continue;
-            plate = { name: part.name, mm: part.mm };
-        }
-
-        const normal = hit.normal.clone().applyMatrix3(frame.normalMatrix).normalize();
-        const localPoint = la.clone().addScaledVector(ld, hit.t);
-
-        hits.push({
-            t: hit.t,
-            part,
-            plate,
-            normal,
-            frame: part.frame,
-            localPoint,
-            localNormal: hit.normal.clone()
-        });
-    }
-
-    hits.sort((p, q) => p.t - q.t);
-    return hits;
+    return traceAny(T54_ARMOR, frames, a, b);
 }
 
-// Modules that a fragment travelling a -> b passes through, nearest first.
 export function traceModules(frames, a, b) {
-    const hits = [];
-
-    for (const module of MODULES) {
-        const { a: la, d: ld } = toLocal(frames[module.frame], a, b);
-        const hit = segmentThroughPlanes(module.planes, la, ld);
-        if (hit) hits.push({ t: hit.t, module });
-    }
-
-    hits.sort((p, q) => p.t - q.t);
-    return hits;
+    return traceAnyModules(T54_ARMOR, frames, a, b);
 }
 
 // True if the point (world space) is inside the hull or turret.

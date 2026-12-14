@@ -166,7 +166,7 @@ export class Spectator {
         this.nameEl.className = `spectate-name team-${focus.team}`;
         const speed = Math.abs(Math.round((focus.drive?.speed || focus.tank?.speed || 0) * 3.6));
         const status = focus.alive ? `${speed} km/h` : "knocked out";
-        this.infoEl.textContent = `${ally ? "Teammate" : "Enemy"} · T-54 · ${status} · ${focus.kills} kill${focus.kills === 1 ? "" : "s"}`;
+        this.infoEl.textContent = `${ally ? "Teammate" : "Enemy"} · ${focus.type.name} · ${status} · ${focus.kills} kill${focus.kills === 1 ? "" : "s"}`;
     }
 
     dispose() {

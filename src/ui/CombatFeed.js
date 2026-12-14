@@ -1,5 +1,4 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
-import { MODULES } from "../combat/T54Armor.js";
 
 // On-screen reports of hits: what your shell did to the enemy (with a
 // top-down damage diagram), hits you take, and who knocked out whom.
@@ -67,15 +66,23 @@ export class CombatFeed {
         if (report.spaced.length) lines.push(`Through ${report.spaced.join(", ")}`);
         if (report.plate) {
             if (report.effective) {
-                lines.push(`${report.plate}: ${Math.round(report.thickness)} mm at ${Math.round(report.angle * DEG)}°`);
-                lines.push(`= ${Math.round(report.effective)} mm effective, shell ${Math.round(report.penetration)} mm`);
+                // Aluminium is shown as its real thickness and its steel equal.
+                const plate = report.material === "aluminium"
+                    ? `${Math.round(report.realThickness)} mm aluminium (${Math.round(report.thickness)} mm steel)`
+                    : `${Math.round(report.thickness)} mm`;
+                lines.push(`${report.plate}: ${plate} at ${Math.round(report.angle * DEG)}°`);
+                const what = report.shell.kind === "bullet" ? "round" : "shell";
+                lines.push(`= ${Math.round(report.effective)} mm effective, ${what} ${Math.round(report.penetration)} mm`);
             } else if (!report.spaced.length) {
                 lines.push(`${report.plate}`);
             }
         }
+        if (report.note) lines.push(report.note);
+        if (report.breached) lines.push("The blast broke through the thin hull.");
+        if (report.pressure >= 100) lines.push(report.pressure >= 5000 ? "Blast pressure inside: over 5,000 kPa" : `Blast pressure inside: ${report.pressure.toLocaleString("en-US")} kPa`);
         if (report.outcome === "ricochet") lines.push("The shell glanced off the sloped armour.");
         if (report.outcome === "non-penetration") lines.push("The armour stopped the shell.");
-        if (report.outcome === "protected") lines.push("This tank is still in its start area and can't be hurt yet.");
+        if (report.outcome === "protected") lines.push("This vehicle is still in its start area and can't be hurt yet.");
 
         this.cardDetails.innerHTML = "";
         for (const line of lines) el("div", "hit-line", this.cardDetails, line);
@@ -97,7 +104,8 @@ export class CombatFeed {
 
         // Top view, front of the tank at the top. Hull x is to the tank's
         // left, so draw it mirrored to put the tank's left on the left.
-        const scale = 22;
+        const holo = target.type.hologram;
+        const scale = holo.diagramScale;
         const cx = w / 2;
         const cy = h / 2 + 4;
         const toScreen = (x, z) => [cx - x * scale, cy - z * scale];
@@ -108,17 +116,16 @@ export class CombatFeed {
         // Tracks and hull outline.
         ctx.strokeStyle = "rgba(255,255,255,0.55)";
         ctx.fillStyle = "rgba(255,255,255,0.06)";
-        for (const side of [1, -1]) {
-            const [x0, y0] = toScreen(side * 1.635, 2.98);
-            const [x1, y1] = toScreen(side * 1.055, -2.98);
-            const failed = target.modules[side > 0 ? "trackL" : "trackR"].hp <= 0;
+        for (const run of holo.running) {
+            const [x0, y0] = toScreen(run.x1, run.z1);
+            const [x1, y1] = toScreen(run.x0, run.z0);
+            const failed = target.modules[run.id].hp <= 0;
             ctx.fillStyle = failed ? "rgba(255,70,50,0.55)" : "rgba(255,255,255,0.08)";
             ctx.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
             ctx.strokeRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
         }
         ctx.beginPath();
-        const outline = [[1.4, 2.64], [1.015, 3.02], [-1.015, 3.02], [-1.4, 2.64], [-1.4, -3.0], [1.4, -3.0]];
-        outline.forEach(([x, z], i) => {
+        holo.diagramOutline.forEach(([x, z], i) => {
             const [sx, sy] = toScreen(x, z);
             if (i === 0) ctx.moveTo(sx, sy);
             else ctx.lineTo(sx, sy);
@@ -129,21 +136,22 @@ export class CombatFeed {
         ctx.stroke();
 
         // Turret ring, turned to where the turret points.
-        const turretCentre = toScreen(0, 0.4);
+        const turretCentre = toScreen(0, holo.turretZ);
         ctx.beginPath();
-        ctx.ellipse(turretCentre[0], turretCentre[1], 1.17 * scale, 1.23 * scale, 0, 0, Math.PI * 2);
+        ctx.ellipse(turretCentre[0], turretCentre[1], holo.ring.diagramRx * scale, holo.ring.diagramRz * scale, 0, 0, Math.PI * 2);
         ctx.stroke();
         const yaw = target.turretYaw;
         ctx.beginPath();
         ctx.moveTo(turretCentre[0], turretCentre[1]);
-        ctx.lineTo(turretCentre[0] - Math.sin(yaw) * 3.2 * scale, turretCentre[1] - Math.cos(yaw) * 3.2 * scale);
+        const reach = Math.max(...holo.barrels.map(b => b.z1)) * 0.7;
+        ctx.lineTo(turretCentre[0] - Math.sin(yaw) * reach * scale, turretCentre[1] - Math.cos(yaw) * reach * scale);
         ctx.lineWidth = 3;
         ctx.stroke();
         ctx.lineWidth = 1;
 
         // Modules and crew, coloured by condition.
         const frames = target.frames();
-        for (const module of MODULES) {
+        for (const module of target.armor.modules) {
             const state = target.modules[module.id];
             const centre = new THREE.Vector3(
                 (module.min[0] + module.max[0]) / 2,

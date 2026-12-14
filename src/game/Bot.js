@@ -2,7 +2,7 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.m
 import { raycastSegment } from "../systems/Collision.js";
 import { ballisticsAt } from "../weapons/Ballistics.js";
 
-// A computer-driven T-54. It heads for a capture point, steers around
+// A computer-driven vehicle (any type). It heads for a capture point, steers around
 // buildings and rocks, stops to fight when it sees an enemy, aims for
 // the weak spots its skill allows and fires when the gun is on target.
 
@@ -61,17 +61,9 @@ export const BOT_SKILL = {
     hard: { spot: 950, aimError: 0.5, reaction: 0.7, weakSpots: 0.8, settle: 0.5 }
 };
 
-// Points to aim at on an enemy, in its hull frame. The first is the
-// middle of the tank; the rest are spots that tend to penetrate.
+// Points to aim at on an enemy, in its hull frame, come from its type:
+// the middle of the vehicle, and spots that tend to penetrate.
 const AIM_CENTRE = new THREE.Vector3(0, 1.2, 0);
-const WEAK_SPOTS = [
-    new THREE.Vector3(0, 0.75, 2.7),      // lower front plate
-    new THREE.Vector3(1.2, 1.25, -0.6),   // hull side by the engine
-    new THREE.Vector3(-1.2, 1.25, -0.6),
-    new THREE.Vector3(0.9, 1.9, 0.2),     // turret cheek away from the gun
-    new THREE.Vector3(-0.9, 1.9, 0.2),
-    new THREE.Vector3(0, 1.4, -2.9)       // rear
-];
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -185,8 +177,11 @@ export class Bot {
     }
 
     pickAimSpot() {
-        if (this.random() < this.skill.weakSpots) {
-            this.aimLocal.copy(WEAK_SPOTS[Math.floor(this.random() * WEAK_SPOTS.length)]);
+        const aim = this.target?.type?.aim;
+        if (aim && this.random() < this.skill.weakSpots) {
+            this.aimLocal.fromArray(aim.weak[Math.floor(this.random() * aim.weak.length)]);
+        } else if (aim) {
+            this.aimLocal.fromArray(aim.centre);
         } else {
             this.aimLocal.copy(AIM_CENTRE);
         }
@@ -297,8 +292,9 @@ export class Bot {
         if (stopToFight || (onPoint && distance < 6)) {
             controls.throttle = 0;
             controls.steer = 0;
-            // Turn the hull a little towards the threat so the front armour faces it.
-            if (fighting) {
+            // Turn the hull a little towards the threat so the front armour
+            // faces it. Wheeled vehicles can't turn on the spot.
+            if (fighting && !v.type.drive.wheeled) {
                 const toEnemy = Math.atan2(this.target.position.x - v.position.x, this.target.position.z - v.position.z);
                 const diff = wrap(toEnemy - v.hull.rotation.y);
                 const angled = wrap(diff - Math.sign(diff || 1) * 0.5);
@@ -329,6 +325,11 @@ export class Bot {
         const diff = wrap(desired - v.hull.rotation.y);
         controls.steer = THREE.MathUtils.clamp(-diff * 2, -1, 1);
         controls.throttle = Math.abs(diff) > 1.2 ? 0.25 : distance < 25 ? 0.5 : 1;
+        // A fast wheeled vehicle slows down for bends it can't take at speed.
+        if (v.type.drive.wheeled) {
+            const limit = Math.abs(diff) > 0.6 ? 7 : Math.abs(diff) > 0.25 ? 12 : 20;
+            if (v.speed > limit) controls.throttle = 0;
+        }
 
         // Unstick.
         if (Math.abs(v.speed) < 0.6 && controls.throttle > 0) {

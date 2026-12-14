@@ -1,4 +1,4 @@
-import { ballisticsAt, SHELL_TYPES } from "../weapons/Ballistics.js";
+import { ballisticsAt } from "../weapons/Ballistics.js";
 
 // Draws the aiming reticles and the weapon readout on a canvas overlay.
 // All reticle designs here are original to this game.
@@ -12,6 +12,8 @@ const svg = body => `<svg class="slot-icon" viewBox="0 0 40 40">${body}</svg>`;
 const ICONS = {
     ap: svg(`<path d="M8 23h20l6-3-6-3H8z" fill="#c9b68a"/><path d="M28 17l6 3-6 3z" fill="#3b3a36"/><rect x="12" y="17" width="2.5" height="6" fill="#b4693c"/><rect x="5" y="17.5" width="3" height="5" fill="#8a7a58"/>`),
     he: svg(`<path d="M8 23h18c4 0 8-1.5 8-3s-4-3-8-3H8z" fill="#7d8a66"/><rect x="20" y="17" width="2.5" height="6" fill="#e2c443"/><rect x="5" y="17.5" width="3" height="5" fill="#8a7a58"/>`),
+    heat: svg(`<path d="M8 23h14l12-3-12-3H8z" fill="#9a8a5a"/><path d="M22 17l12 3-12 3z" fill="#6f6a5c"/><rect x="17" y="17" width="2.5" height="6" fill="#d8b24a"/><path d="M5 17l3 1v4l-3 1z" fill="#8a7a58"/>`),
+    hesh: svg(`<path d="M8 23h17c5 0 9-1 9-3s-4-3-9-3H8z" fill="#8a8a6a"/><rect x="18" y="17" width="2.5" height="6" fill="#c8402f"/><rect x="5" y="17.5" width="3" height="5" fill="#8a7a58"/>`),
     ext: svg(`<rect x="14" y="12" width="11" height="22" rx="4" fill="#c8392f"/><rect x="16" y="8" width="7" height="5" fill="#555"/><path d="M23 9h7l2 4" stroke="#555" stroke-width="2" fill="none"/><rect x="14" y="18" width="11" height="3" fill="#f2e6c8"/>`),
     tow: svg(`<path d="M6 26h8M26 26h8" stroke="#c9c2ae" stroke-width="3"/><circle cx="17" cy="26" r="3.5" stroke="#c9c2ae" stroke-width="2.5" fill="none"/><circle cx="23" cy="26" r="3.5" stroke="#c9c2ae" stroke-width="2.5" fill="none"/><path d="M20 8v8a4 4 0 1 1-4 4" stroke="#c9c2ae" stroke-width="2.5" fill="none"/>`),
     crew: svg(`<circle cx="17" cy="13" r="5" fill="#c9c2ae"/><path d="M8 32c0-6 4-10 9-10s9 4 9 10z" fill="#c9c2ae"/><path d="M29 14v10M24 19h10" stroke="#8fe0a0" stroke-width="3"/>`)
@@ -348,19 +350,25 @@ export class Hud {
     updatePanel(state) {
         const v = state.vehicle;
         const loaded = state.loadedShell;
-        const status = state.reloadFraction > 0
+        const clip = v ? v.type.clip : 1;
+        const ready = v ? v.loaded.length : loaded ? 1 : 0;
+        let status = state.reloadFraction > 0
             ? `Loading ${state.reloadSeconds.toFixed(1)} s`
             : loaded ? "Ready" : "Empty";
+        // Twin rifles: how many of them are loaded.
+        if (clip > 1) status = `${ready} / ${clip} ready` + (state.reloadFraction > 0 ? ` · loading ${state.reloadSeconds.toFixed(1)} s` : "");
 
         const slot = (key, icon, count, classes, fill = 0, title = "") =>
             `<div class="slot ${classes}" title="${title}"><span class="slot-key">${key}</span>${icon}` +
             (count !== null ? `<span class="slot-count">${count}</span>` : "") +
             (fill > 0 ? `<span class="slot-fill" style="height:${Math.round(fill * 100)}%"></span>` : "") + `</div>`;
 
-        const shells = SHELL_TYPES.map((shell, i) => {
+        const shellList = v ? v.shells : [];
+        const shells = shellList.map((shell, i) => {
             const classes = [shell === state.selectedShell ? "selected" : "", shell === loaded ? "loaded" : ""].join(" ");
             const fill = shell === state.selectedShell ? state.reloadFraction : 0;
-            return slot(i + 1, shell.explosive ? ICONS.he : ICONS.ap, state.ammo[shell.id], classes, fill, shell.label);
+            const icon = ICONS[shell.kind] || (shell.kind === "aphe" ? ICONS.ap : ICONS.he);
+            return slot(i + 1, icon, state.ammo[shell.id], classes, fill, shell.label);
         }).join("");
 
         let actions = "";
@@ -380,13 +388,14 @@ export class Hud {
         const mg = state.mg;
         let mgLine = "";
         if (mg) {
-            const mgState = mg.reloading > 0 ? `<span class="warn">new box ${Math.ceil(mg.reloading)} s</span>`
-                : !mg.usable ? `<span class="bad">no loader</span>` : mg.belt === 0 ? `<span class="bad">empty</span>` : "";
-            mgLine = `<div class="mg-line"><span class="mg-name">12.7 mm DShK</span> <b>${mg.belt}</b><span class="mg-res"> / ${mg.reserve}</span> ${mgState}<span class="mg-key">Space</span></div>`;
+            const spec = mg.spec;
+            const mgState = mg.reloading > 0 ? `<span class="warn">${spec.fixed ? "new magazine" : "new box"} ${Math.ceil(mg.reloading)} s</span>`
+                : !mg.usable ? `<span class="bad">no ${spec.crew}</span>` : mg.belt === 0 ? `<span class="bad">empty</span>` : "";
+            mgLine = `<div class="mg-line"><span class="mg-name">${spec.name}</span> <b>${mg.belt}</b><span class="mg-res"> / ${mg.reserve}</span> ${mgState}<span class="mg-key">Space</span></div>`;
         }
 
         const html = `${mgLine}<div class="action-bar">${shells}<span class="slot-gap"></span>${actions}</div>
-            <div class="shell-status">${loaded ? loaded.id : "—"} · ${status}</div>`;
+            <div class="shell-status">${(loaded || state.selectedShell)?.id || "—"} · ${status}</div>`;
 
         if (html !== this.lastPanel) {
             this.panel.innerHTML = html;
