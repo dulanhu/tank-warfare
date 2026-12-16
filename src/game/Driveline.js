@@ -9,6 +9,19 @@
 
 const G = 9.81;
 
+// Extra engine power on a climb, so tanks pull up hills instead of
+// stalling. It only comes in going uphill and rises with the slope, so
+// top speeds on the flat and downhill stay the same. This is a game
+// choice, not a real figure: at full boost the engine gives this much
+// more than its rated power.
+const CLIMB_BOOST = 0.8;
+const CLIMB_BOOST_FULL = Math.sin(15 * Math.PI / 180);
+
+export function climbFactor(slope, boost = CLIMB_BOOST) {
+    if (slope <= 0) return 1;
+    return 1 + boost * Math.min(1, slope / CLIMB_BOOST_FULL);
+}
+
 export const T54_DRIVE = {
     mass: 36000,                 // kg
     power: 388000,               // W at full revs
@@ -94,6 +107,9 @@ export class Driveline {
 
         let driveForce = 0;
         let brakeForce = 0;
+        // Drive pushes the way the gear points.
+        const direction = this.gear < 0 ? -1 : 1;
+        this.slope = slope * direction;
         const moving = Math.sign(this.speed);
         const wants = Math.sign(throttle);
 
@@ -113,7 +129,7 @@ export class Driveline {
             // Pressing the other way brakes.
             brakeForce = mass * s.brakeDeceleration;
         } else if (wants !== 0 && this.canDrive && this.shiftTimer === 0 && this.gear !== 0) {
-            const power = s.power * this.powerFactor * powerShare(this.rpm, s.maxRpm) * Math.abs(throttle) * s.efficiency;
+            const power = s.power * this.powerFactor * climbFactor(slope * direction, s.climbBoost) * powerShare(this.rpm, s.maxRpm) * Math.abs(throttle) * s.efficiency;
             driveForce = power / Math.max(speed, 0.9);
 
             // Can't go faster than the gear allows at full revs.
@@ -131,8 +147,6 @@ export class Driveline {
         // Engine braking with the throttle off.
         const engineBrake = wants === 0 ? mass * 0.8 : 0;
 
-        // Drive pushes the way the gear points.
-        const direction = this.gear < 0 ? -1 : 1;
         const force = wants === direction ? driveForce * direction : 0;
 
         // Resistances oppose motion; the slope always pulls downhill.
@@ -150,6 +164,12 @@ export class Driveline {
 
         const before = this.speed;
         this.speed += acceleration * dt;
+
+        // While the gear changes on a climb the driver holds the tank on
+        // the brakes, so it doesn't roll back down between gears.
+        if (this.shiftTimer > 0 && wants === direction && this.gear !== 0 && Math.sign(this.speed) !== direction) {
+            this.speed = 0;
+        }
 
         // Friction alone stops the tank; it never pushes it backwards.
         if (before !== 0 && Math.sign(this.speed) !== Math.sign(before) && Math.abs(net) <= rolling) {
@@ -179,12 +199,35 @@ export class Driveline {
         if (wants > 0 && ratio > 0.96 && this.gear < this.spec.gearTopSpeeds.length && this.canPull(this.gear + 1, speed)) {
             this.selectGear(this.gear + 1);
             this.sinceShift = 0;
+        } else if (wants > 0 && this.gear > 1 && (this.slope || 0) > 0.05 && this.lugging(speed)) {
+            // Slowing on a climb: drop straight to the gear that can
+            // still pull, rather than one gear at a time.
+            let gear = this.gear - 1;
+            while (gear > 1 && speed / this.gearTop(gear) < 0.55) gear--;
+            this.selectGear(gear);
+            this.sinceShift = 0;
         } else if (this.gear > 1 && (ratio < 0.27 || (ratio < 0.42 && this.sinceShift > 2))) {
             this.selectGear(this.gear - 1);
             this.sinceShift = 0;
         } else if (wants === 0 && speed < 0.5 && this.gear !== 1) {
             this.gear = 1;
         }
+    }
+
+    // Whether the engine is losing the fight in this gear: less pull than
+    // the hill and ground take, at low revs.
+    lugging(speed) {
+        const s = this.spec;
+        const top = this.gearTop(this.gear);
+        if (speed / top > 0.7) return false;
+        const force = this.pullAt(this.gear, speed);
+        return force < (this.resistance || 0) * 1.05;
+    }
+
+    pullAt(gear, speed) {
+        const s = this.spec;
+        const rpm = s.idleRpm + (s.maxRpm - s.idleRpm) * speed / this.gearTop(gear);
+        return s.power * this.powerFactor * climbFactor(this.slope || 0, s.climbBoost) * powerShare(rpm, s.maxRpm) * s.efficiency / Math.max(speed, 0.9);
     }
 
     // Whether a higher gear would still have enough pull at this speed,
@@ -194,9 +237,7 @@ export class Driveline {
         // Speed lost while the clutch is out during the change.
         speed -= (this.resistance || 0) / s.mass * s.shiftTime;
         if (speed / this.gearTop(gear) < 0.31) return false;
-        const rpm = s.idleRpm + (s.maxRpm - s.idleRpm) * speed / this.gearTop(gear);
-        const force = s.power * this.powerFactor * powerShare(rpm, s.maxRpm) * s.efficiency / Math.max(speed, 0.9);
-        return force > (this.resistance || 0) * 1.25;
+        return this.pullAt(gear, speed) > (this.resistance || 0) * 1.25;
     }
 
     get gearLabel() {
