@@ -318,7 +318,7 @@ function friendly(error) {
         case "server-error":
         case "socket-error":
         case "socket-closed":
-            return new Error("Couldn't reach the matchmaking server. Check your internet connection and try again.");
+            return new Error("Couldn't reach the matchmaking server. Press Check my connection to see whether this network blocks it.");
         default:
             return new Error(error.message || "Something went wrong with the connection.");
     }

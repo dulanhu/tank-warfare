@@ -5,6 +5,7 @@ import { Menu } from "./ui/Menu.js";
 import { Session } from "./game/Session.js";
 import { Tutorial } from "./game/Tutorial.js";
 import { Lobby } from "./net/Lobby.js";
+import { checkConnection } from "./net/Transport.js";
 import { botVehicle } from "./vehicles/types.js";
 import { NetBattle } from "./net/NetBattle.js";
 import { MAPS, getMap, randomMap } from "./maps/maps.js";
@@ -31,6 +32,7 @@ const menu = new Menu({
     onTutorial: () => startTutorial(),
     onCreateLobby: name => createLobby(name),
     onJoinLobby: (code, name) => joinLobby(code, name),
+    onCheckConnection: onStep => checkConnection(onStep),
     onLobbyTeam: team => lobby?.setTeam(team),
     onLobbyBots: (blue, red, difficulty, botVehicles) => lobby?.setBots(blue, red, difficulty, botVehicles),
     onLobbyVehicle: vehicle => lobby?.setVehicle(vehicle),

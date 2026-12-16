@@ -251,6 +251,42 @@ export class Menu {
         if (error) el("div", "menu-error", panel, error);
         const row = el("div", "menu-buttons row", panel);
         button(row, "Back", () => this.showMain());
+        button(row, "Check my connection", () => this.showConnectionCheck());
+    }
+
+    // Runs the connection check and lists each piece as it finishes.
+    showConnectionCheck() {
+        const panel = this.clear();
+        this.header(panel, "CONNECTION CHECK", "Checks what multiplayer needs on this network. It takes about 20 seconds.");
+        const list = el("div", "net-check", panel);
+        const lines = new Map();
+        const summary = el("div", "menu-text", panel, "");
+        const row = el("div", "menu-buttons row", panel);
+        const back = button(row, "Back", () => {
+            this.checking = null;
+            this.showMultiplayer();
+        });
+        const run = this.checking = {};
+        const onStep = (id, state, text) => {
+            if (this.checking !== run) return;
+            let line = lines.get(id);
+            if (!line) {
+                line = el("div", "net-check-line", list);
+                lines.set(id, line);
+            }
+            line.className = `net-check-line ${state}`;
+            line.textContent = `${state === "ok" ? "✓" : state === "fail" ? "✗" : "…"} ${text}`;
+        };
+        this.handlers.onCheckConnection(onStep).then(result => {
+            if (this.checking !== run) return;
+            summary.textContent = result.text;
+            summary.className = `menu-text ${result.ok ? "net-check-good" : "menu-error"}`;
+        }).catch(() => {
+            if (this.checking !== run) return;
+            summary.textContent = "The check couldn't run in this browser.";
+            summary.className = "menu-error";
+        });
+        back.focus?.();
     }
 
     playerName() {

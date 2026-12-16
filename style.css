@@ -801,6 +801,32 @@ canvas {
     font-size: 14px;
 }
 
+.net-check {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 12px 0;
+}
+
+.net-check-line {
+    font-size: 14px;
+    padding: 6px 10px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.net-check-line.ok { color: #9fd48c; }
+.net-check-line.fail { color: #f0a090; }
+.net-check-line.checking { color: #d8d2c0; }
+
+.net-check-good {
+    margin-top: 14px;
+    padding: 10px 12px;
+    background: rgba(80, 140, 70, 0.22);
+    border: 1px solid #6f9a5c;
+    border-radius: 4px;
+}
+
 .menu-text { margin-top: 16px; line-height: 1.5; font-size: 15px; }
 .menu-text.small { font-size: 13px; color: #a9ad97; }
 
